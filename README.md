@@ -23,14 +23,14 @@ The Artyplexer multiplexer will be built on this library later.
 
 ## Installation
 
-As a library (Nimble package name `cefnim`; the repository is
+As a library (Nimble package name `nim_cef`; the repository is
 `nim-cef` because Nimble forbids `-` in package names):
 
 ```sh
-nimble install cefnim
+nimble install nim_cef
 ```
 
-and in your app's `.nimble` file: `requires "cefnim >= 0.1.0"`. Your
+and in your app's `.nimble` file: `requires "nim_cef >= 0.1.0"`. Your
 app must still provide the CEF binary itself (include/link flags and
 a staged runtime directory — see "Quickstart" and
 `tools/stage_runtime.nim`).

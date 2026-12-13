@@ -1,6 +1,6 @@
 # Package
-# NOTE: the repository/folder is "nim-cef", but Nimble package names
-# cannot contain '-'; the published package name is "cefnim".
+# NOTE: the repository/folder is "nim-cef"; Nimble forbids '-' in
+# package names, so the published package name is "nim_cef".
 
 version       = "0.1.0"
 author        = "Emiliano M. Silva"
