@@ -163,6 +163,36 @@ generator's fixup pipeline (never by editing generated output).
   small startup cost. If you fork this library's apps, keep the
   switch unless you have a reason not to.
 
+## Upstream-removed / mode-specific APIs (dispositions)
+
+Verified against the pinned CEF 158 headers and at runtime:
+
+- **DOM access removed upstream.** There is no `GetDomDocument` in
+  `include/cef_frame.h` or `include/capi/cef_frame_capi.h` in CEF 158
+  (the `cef_dom_*` types remain bound but unreachable). Use JS
+  evaluation (`CefFrame::ExecuteJavaScript` / the bridge) instead.
+- **Accessibility handler is OSR-only.** `CefClient` has no
+  accessibility-handler getter in 158; the handler is exposed via
+  `CefRenderHandler::GetAccessibilityHandler`
+  (`include/cef_render_handler.h`), which only applies to off-screen
+  rendering browsers. For windowed Views browsers,
+  `CefBrowserHost::SetAccessibilityState` is exercised by the
+  example's `--a11y-test` mode; tree-change callbacks do not apply.
+- **Drag handler is not consulted in Chrome-style Views mode.**
+  Neither synthetic `dragTargetDragEnter` calls nor a real
+  page-initiated drag sequence (mousedown/move/up on a draggable
+  element via `sendMouseClickEvent`/`sendMouseMoveEvent`) ever query
+  `CefClient::GetDragHandler` on CEF 158 (verified by instrumenting
+  the getter). The handler type is bound and wired for OSR-style
+  usage; in Views mode treat drag-and-drop as unsupported upstream.
+- **Print dialog path likewise bypasses `CefPrintHandler`** in
+  Chrome-style mode: `CefBrowserHost::Print` never queries
+  `getPrintHandler` (verified by trace, with and without a default
+  CUPS printer configured). `PrintToPdf` works fully and is the
+  supported programmatic path (verified: PDF file + completion
+  callback); the dialog/job handler types remain bound for OSR and
+  custom-dialog flows.
+
 ## License
 
 MIT (see `LICENSE`). Generated bindings are derived from CEF's BSD

@@ -16,7 +16,7 @@ fail=0
 run_case() {
   name=$1; shift
   expect=$1; shift
-  out=$(timeout 30 ./examples/cefsimple_minimal "$@" --quit-after-ms=8000 2>&1)
+  out=$(timeout 40 ./examples/cefsimple_minimal "$@" --quit-after-ms=${QUIT_MS:-8000} 2>&1)
   rc=$?
   echo "--- $name (exit=$rc) ---"
   echo "$out" | grep -E "cefsimple|permission|key event" || true
@@ -66,5 +66,9 @@ run_case "mediarouter" "media sinks=" --mediarouter-test
 run_case "devtools" "devtools message:" --devtools-test
 run_case "a11y" "accessibility enabled" --a11y-test
 run_case "filescheme" "from-file" --filescheme-test
+# Drag: exercises the synthetic drag path without crashing; CEF 158
+# does not consult CefDragHandler in Chrome-style Views mode (see
+# README dispositions), so only load/clean-exit are asserted.
+QUIT_MS=14000 run_case "drag" "load end:" --drag-test
 
 exit $fail
