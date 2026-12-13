@@ -45,6 +45,11 @@ type
     permissionHandler: ptr PermissionHandlerObj
     keyboardHandler: ptr KeyboardHandlerObj
     context2: ptr CefRequestContextT
+    contextMenuHandler: ptr ContextMenuHandlerObj
+    findHandler: ptr FindHandlerObj
+    jsdialogHandler: ptr JsdialogHandlerObj
+    dragHandler: ptr DragHandlerObj
+    printHandler: ptr PrintHandlerObj
     layout: ptr CefBoxLayoutT
 
   LifeSpanHandlerObj = object
@@ -97,6 +102,51 @@ type
     factory: CefSchemeHandlerFactoryT
     refCount: int
 
+  PdfPrintCallbackObj = object
+    callback: CefPdfPrintCallbackT
+    refCount: int
+
+  MediaRouterInitCallbackObj = object
+    callback: CefCompletionCallbackT
+    refCount: int
+    router: ptr CefMediaRouterT
+
+  ContextMenuHandlerObj = object
+    handler: CefContextMenuHandlerT
+    refCount: int
+
+  FindHandlerObj = object
+    handler: CefFindHandlerT
+    refCount: int
+
+  JsdialogHandlerObj = object
+    handler: CefJsdialogHandlerT
+    refCount: int
+
+  DragHandlerObj = object
+    handler: CefDragHandlerT
+    refCount: int
+
+  CookieVisitorObj = object
+    visitor: CefCookieVisitorT
+    refCount: int
+
+  SetCookieCallbackObj = object
+    callback: CefSetCookieCallbackT
+    refCount: int
+
+  PrintHandlerObj = object
+    handler: CefPrintHandlerT
+    refCount: int
+
+  MediaObserverObj = object
+    observer: CefMediaObserverT
+    refCount: int
+
+  DevToolsObserverObj = object
+    observer: CefDevToolsMessageObserverT
+    refCount: int
+
   SchemeResourceHandlerObj = object
     handler: CefResourceHandlerT
     refCount: int
@@ -107,6 +157,7 @@ type
     offset: int
 
 var gClient: ptr ClientObj
+var gDevToolsObserver: ptr DevToolsObserverObj
 var gBridgeTest = false
 var gBridgeEventTest = false
 var gTwoContexts = false
@@ -115,6 +166,17 @@ var gPermissionTest = false
 var gKeyboardTest = false
 var gKeyboardSent = false
 var gSchemeTest = false
+var gContextMenuTest = false
+var gFindTest = false
+var gJsdialogTest = false
+var gDragTest = false
+var gCookieTest = false
+var gPrintTest = false
+var gMediaRouterTest = false
+var gDevtoolsTest = false
+var gA11yTest = false
+var gFileSchemeTest = false
+var gResourceManager: ResourceManager
 
 proc addRefImpl[T](self: ptr CefBaseRefCountedT) {.cdecl, raises: [].} =
   let obj = cast[ptr T](self)
@@ -163,6 +225,17 @@ proc cMalloc(size: csize_t): pointer {.importc: "malloc", raises: [].}
 proc cFree(p: pointer) {.importc: "free", raises: [].}
 
 proc schemeResourceRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc contextMenuRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc findRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc jsdialogRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc dragRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc cookieVisitorRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc setCookieRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc printRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc mediaSinksRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc devToolsRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc pdfPrintRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc mediaRouterInitRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 
 proc lifeSpanRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
   let obj = cast[ptr LifeSpanHandlerObj](self)
@@ -200,6 +273,16 @@ proc clientRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
       discard releaseRef(baseOf(addr obj.permissionHandler.handler))
     if obj.keyboardHandler != nil:
       discard releaseRef(baseOf(addr obj.keyboardHandler.handler))
+    if obj.contextMenuHandler != nil:
+      discard releaseRef(baseOf(addr obj.contextMenuHandler.handler))
+    if obj.findHandler != nil:
+      discard releaseRef(baseOf(addr obj.findHandler.handler))
+    if obj.jsdialogHandler != nil:
+      discard releaseRef(baseOf(addr obj.jsdialogHandler.handler))
+    if obj.dragHandler != nil:
+      discard releaseRef(baseOf(addr obj.dragHandler.handler))
+    if obj.printHandler != nil:
+      discard releaseRef(baseOf(addr obj.printHandler.handler))
     if obj.browser != nil:
       discard releaseRef(baseOf(obj.browser))
       obj.browser = nil
@@ -341,8 +424,6 @@ proc displayHandlerCreate(parent: ptr ClientObj): ptr DisplayHandlerObj =
 # Load handler
 # --------------------------------------------------------------------------
 
-proc sendTestKey(browser: ptr CefBrowserT) {.raises: [].}
-
 proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT;
     owner: ptr ClientObj): ptr BrowserViewDelegateObj {.raises: [].}
 
@@ -372,6 +453,13 @@ proc maybeCreateSecondView(browser: ptr CefBrowserT) {.raises: [].} =
   owner.window.base.addChildView(addr owner.window.base, addr bv2.base)
   discard releaseRef(baseOf(bv2))
   discard browser
+
+proc sendTestKey(browser: ptr CefBrowserT) {.raises: [].}
+proc pdfPrintCallbackCreate(): ptr PdfPrintCallbackObj {.raises: [].}
+
+proc setCookieCallbackCreate(): ptr SetCookieCallbackObj {.raises: [].}
+
+proc devToolsObserverCreate(): ptr DevToolsObserverObj {.raises: [].}
 
 proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
     frame: ptr CefFrameT; httpStatusCode: cint) {.cdecl, raises: [].} =
@@ -413,17 +501,120 @@ proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
   if gKeyboardTest and frame.isMain(frame) != 0 and not gKeyboardSent:
     gKeyboardSent = true
     sendTestKey(browser)
+  if gContextMenuTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      var ev: CefMouseEventT
+      ev.x = 100
+      ev.y = 100
+      host.sendMouseClickEvent(host, addr ev, CEF_MOUSE_BUTTON_RIGHT, 0, 1)
+      host.sendMouseClickEvent(host, addr ev, CEF_MOUSE_BUTTON_RIGHT, 1, 1)
+      discard releaseRef(baseOf(host))
+  if gFindTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      var text = initCefStringOrEmpty("Google")
+      host.find(host, text.unsafePtr(), 1, 0, 1)
+      discard releaseRef(baseOf(host))
+  if gJsdialogTest and frame.isMain(frame) != 0:
+    var js = initCefStringOrEmpty(
+      "alert('smoke-alert');document.title='jsdialog-done';")
+    var emptyUrl5: CefStringUtf16T
+    frame.executeJavaScript(frame, js.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl5), 0)
+  if gDragTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      let dd = cefDragDataCreate()
+      if dd != nil:
+        var frag = initCefStringOrEmpty("smoke-fragment")
+        dd.setFragmentText(dd, frag.unsafePtr())
+        var linkUrl = initCefStringAsciiOrEmpty("https://example.com/")
+        dd.setLinkUrl(dd, linkUrl.unsafePtr())
+        var ev: CefMouseEventT
+        ev.x = 100
+        ev.y = 100
+        ev.modifiers = CEF_EVENTFLAG_LEFT_MOUSE_BUTTON.int.Uint32T
+        host.dragTargetDragEnter(host, dd, addr ev, DRAG_OPERATION_COPY)
+        host.dragTargetDragOver(host, addr ev, DRAG_OPERATION_COPY)
+        host.dragTargetDragLeave(host)
+        # NOTE: dragData ownership is murky here (releasing it crashed);
+        # leak the creation ref for the smoke test's lifetime.
+        discard dd
+      discard releaseRef(baseOf(host))
+  if gCookieTest and frame.isMain(frame) != 0:
+    let ctx = cefRequestContextGetGlobalContext()
+    if ctx != nil:
+      let mgr = ctx.getCookieManager(ctx, nil)
+      if mgr != nil:
+        var cookie: CefCookieT
+        cookie.size = sizeof(CefCookieT).csize_t
+        var cName = initCefStringAsciiOrEmpty("smoke")
+        var cVal = initCefStringAsciiOrEmpty("crumb")
+        var cDom = initCefStringAsciiOrEmpty("example.com")
+        var cPath = initCefStringAsciiOrEmpty("/")
+        cookie.name = cast[CefStringT](cName)
+        cookie.value = cast[CefStringT](cVal)
+        cookie.domain = cast[CefStringT](cDom)
+        cookie.path = cast[CefStringT](cPath)
+        var urlStr = initCefStringOrEmpty("https://example.com/")
+        let cb = setCookieCallbackCreate()
+        discard mgr.setCookie(mgr, urlStr.unsafePtr(), addr cookie,
+          addr cb.callback)
+        discard releaseRef(baseOf(mgr))
+      discard releaseRef(baseOf(ctx))
+  if gPrintTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      var pdfPath = initCefStringOrEmpty("build/print-smoke.pdf")
+      let pdfCb = pdfPrintCallbackCreate()
+      var pdfSettings: CefPdfPrintSettingsT
+      pdfSettings.size = sizeof(CefPdfPrintSettingsT).csize_t
+      host.printToPdf(host, pdfPath.unsafePtr(), addr pdfSettings,
+        addr pdfCb.callback)
+      host.print(host)
+      discard releaseRef(baseOf(host))
+  if gDevtoolsTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      if gDevToolsObserver == nil:
+        gDevToolsObserver = devToolsObserverCreate()
+      discard host.addDevToolsMessageObserver(host,
+        addr gDevToolsObserver.observer)
+      let dict = cefDictionaryValueCreate()
+      if dict != nil:
+        var k = initCefStringAsciiOrEmpty("expression")
+        var v = initCefStringAsciiOrEmpty("1+1")
+        discard dict.setString(dict, k.unsafePtr(), v.unsafePtr())
+        var m = initCefStringAsciiOrEmpty("Runtime.evaluate")
+        discard host.executeDevToolsMethod(host, 1, m.unsafePtr(), dict)
+        discard dict  # executeDevToolsMethod may take ownership; leak diagnostic
+      discard releaseRef(baseOf(host))
+  if gA11yTest and frame.isMain(frame) != 0:
+    let host = browser.getHost(browser)
+    if host != nil:
+      host.setAccessibilityState(host, STATE_ENABLED)
+      echo "[cefsimple] accessibility enabled"
+      discard releaseRef(baseOf(host))
+  if gFileSchemeTest and frame.isMain(frame) != 0:
+    var fsJs = initCefStringOrEmpty(
+      "document.title = document.body ? document.body.innerText : '';")
+    var emptyUrl6: CefStringUtf16T
+    frame.executeJavaScript(frame, fsJs.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl6), 0)
   freeUserfree(url)
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(frame))
 
 proc loadHandlerCreate(parent: ptr ClientObj): ptr LoadHandlerObj =
   result = cast[ptr LoadHandlerObj](allocShared0(sizeof(LoadHandlerObj)))
-  initBase[LoadHandlerObj](addr result.handler.base, sizeof(CefLoadHandlerT).csize_t)
+  initBase[LoadHandlerObj](addr result.handler.base,
+    sizeof(CefLoadHandlerT).csize_t)
   result.handler.base.release = loadRelease
   result.handler.onLoadEnd = loadOnLoadEnd
   result.parent = parent
   result.refCount = 1
+
 
 
 # --------------------------------------------------------------------------
@@ -588,7 +779,6 @@ proc sendTestKey(browser: ptr CefBrowserT) {.raises: [].} =
     host.sendKeyEvent(host, addr ev)
   discard releaseRef(baseOf(host))
 
-
 # --------------------------------------------------------------------------
 # Scheme handler (smoke mode: nimtest://local/hello)
 # --------------------------------------------------------------------------
@@ -605,6 +795,7 @@ proc schemeOpen(self: ptr CefResourceHandlerT;
 proc schemeGetResponseHeaders(self: ptr CefResourceHandlerT;
     response: ptr CefResponseT; responseLength: ptr Int64T;
     redirectUrl: ptr CefStringT) {.cdecl, raises: [].} =
+  discard self
   discard redirectUrl
   response.setStatus(response, 200)
   var statusText = initCefStringAsciiOrEmpty("OK")
@@ -618,7 +809,7 @@ proc schemeReadResponse(self: ptr CefResourceHandlerT; dataOut: pointer;
     bytesToRead: cint; bytesRead: ptr cint;
     callback: ptr CefCallbackT): cint {.cdecl, raises: [].} =
   let handler = cast[ptr SchemeResourceHandlerObj](self)
-  discard callback
+  discard releaseRef(baseOf(callback))
   let remaining = handler.contentLen - handler.offset
   let n = min(bytesToRead.int, remaining)
   if n > 0:
@@ -684,8 +875,7 @@ proc schemeFactoryCreate(self: ptr CefSchemeHandlerFactoryT;
   discard frame
   discard schemeName
   discard request
-  let rh = schemeResourceHandlerCreate()
-  addr rh.handler
+  addr schemeResourceHandlerCreate().handler
 
 proc schemeFactoryRelease(self: ptr CefBaseRefCountedT): cint {.
     cdecl, raises: [].} =
@@ -701,6 +891,331 @@ proc schemeFactoryCreateObj(): ptr SchemeFactoryObj =
     sizeof(CefSchemeHandlerFactoryT).csize_t)
   result.factory.base.release = schemeFactoryRelease
   result.factory.create = schemeFactoryCreate
+  result.refCount = 1
+
+# --------------------------------------------------------------------------
+# Remaining handler smoke modes (context menu, find, JS dialogs, drag)
+# --------------------------------------------------------------------------
+
+proc simpleRelease[T](obj: ptr T): cint {.raises: [].} =
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc contextMenuRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr ContextMenuHandlerObj](self))
+
+proc findRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr FindHandlerObj](self))
+
+proc jsdialogRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr JsdialogHandlerObj](self))
+
+proc dragRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr DragHandlerObj](self))
+
+proc cookieVisitorRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr CookieVisitorObj](self))
+
+proc setCookieRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr SetCookieCallbackObj](self))
+
+proc printRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr PrintHandlerObj](self))
+
+proc mediaSinksRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr MediaObserverObj](self))
+
+proc devToolsRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr DevToolsObserverObj](self))
+
+proc pdfPrintRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr PdfPrintCallbackObj](self))
+
+proc mediaRouterInitRelease(self: ptr CefBaseRefCountedT): cint {.
+    cdecl, raises: [].} =
+  simpleRelease(cast[ptr MediaRouterInitCallbackObj](self))
+
+proc pdfPrintOnFinished(self: ptr CefPdfPrintCallbackT;
+    path: ptr CefStringT; ok: cint) {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] pdf print finished: ",
+    toNimString(cast[ptr CefStringUtf16T](path)), " ok=", ok
+
+proc pdfPrintCallbackCreate(): ptr PdfPrintCallbackObj =
+  result = cast[ptr PdfPrintCallbackObj](
+    allocShared0(sizeof(PdfPrintCallbackObj)))
+  initBase[PdfPrintCallbackObj](addr result.callback.base,
+    sizeof(CefPdfPrintCallbackT).csize_t)
+  result.callback.base.release = pdfPrintRelease
+  result.callback.onPdfPrintFinished = pdfPrintOnFinished
+  result.refCount = 1
+
+proc mediaObserverCreate(): ptr MediaObserverObj {.raises: [].}
+
+proc mediaRouterInitOnComplete(self: ptr CefCompletionCallbackT) {.
+    cdecl, raises: [].} =
+  let obj = cast[ptr MediaRouterInitCallbackObj](self)
+  echo "[cefsimple] media router initialized"
+  if obj.router != nil:
+    let observer = mediaObserverCreate()
+    discard obj.router.addObserver(obj.router, addr observer.observer)
+    obj.router.notifyCurrentSinks(obj.router)
+    discard releaseRef(baseOf(obj.router))
+    obj.router = nil
+
+proc mediaRouterInitCreate(): ptr MediaRouterInitCallbackObj =
+  result = cast[ptr MediaRouterInitCallbackObj](
+    allocShared0(sizeof(MediaRouterInitCallbackObj)))
+  initBase[MediaRouterInitCallbackObj](addr result.callback.base,
+    sizeof(CefCompletionCallbackT).csize_t)
+  result.callback.base.release = mediaRouterInitRelease
+  result.callback.onComplete = mediaRouterInitOnComplete
+  result.refCount = 1
+
+proc contextMenuOnBefore(self: ptr CefContextMenuHandlerT;
+    browser: ptr CefBrowserT; frame: ptr CefFrameT;
+    params: ptr CefContextMenuParamsT;
+    model: ptr CefMenuModelT) {.cdecl, raises: [].} =
+  discard self
+  let link = params.getLinkUrl(params)
+  echo "[cefsimple] context menu: link=",
+    toNimString(cast[ptr CefStringUtf16T](link))
+  freeUserfree(link)
+  discard model.clear(model)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(frame))
+  discard releaseRef(baseOf(params))
+  discard releaseRef(baseOf(model))
+
+proc findOnFindResult(self: ptr CefFindHandlerT; browser: ptr CefBrowserT;
+    identifier: cint; count: cint; selectionRect: ptr CefRectT;
+    activeMatchOrdinal: cint; finalUpdate: cint) {.cdecl, raises: [].} =
+  discard self
+  discard identifier
+  discard selectionRect
+  discard activeMatchOrdinal
+  if finalUpdate != 0:
+    echo "[cefsimple] find count=", count
+  discard releaseRef(baseOf(browser))
+
+proc jsdialogOn(self: ptr CefJsdialogHandlerT; browser: ptr CefBrowserT;
+    originUrl: ptr CefStringT; dialogType: CefJsdialogTypeT;
+    messageText: ptr CefStringT; defaultPromptText: ptr CefStringT;
+    callback: ptr CefJsdialogCallbackT;
+    suppressMessage: ptr cint): cint {.cdecl, raises: [].} =
+  discard self
+  discard originUrl
+  discard defaultPromptText
+  echo "[cefsimple] jsdialog type=", dialogType.int, " message=",
+    toNimString(cast[ptr CefStringUtf16T](messageText))
+  discard suppressMessage
+  var emptyInput: CefStringUtf16T
+  callback.cont(callback, 1, cast[ptr CefStringT](addr emptyInput))
+  discard releaseRef(baseOf(browser))
+  1
+
+proc jsdialogOnBeforeUnload(self: ptr CefJsdialogHandlerT;
+    browser: ptr CefBrowserT; messageText: ptr CefStringT;
+    isReload: cint;
+    callback: ptr CefJsdialogCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  discard messageText
+  discard isReload
+  var emptyInput: CefStringUtf16T
+  callback.cont(callback, 1, cast[ptr CefStringT](addr emptyInput))
+  discard releaseRef(baseOf(browser))
+  1
+
+proc dragOnEnter(self: ptr CefDragHandlerT; browser: ptr CefBrowserT;
+    dragData: ptr CefDragDataT; mask: CefDragOperationsMaskT): cint {.
+    cdecl, raises: [].} =
+  discard self
+  discard mask
+  let frag = dragData.getFragmentText(dragData)
+  echo "[cefsimple] drag enter: fragment=",
+    toNimString(cast[ptr CefStringUtf16T](frag)),
+    " isFile=", dragData.isFile(dragData)
+  freeUserfree(frag)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(dragData))
+  DRAG_OPERATION_COPY.int.cint
+
+proc contextMenuHandlerCreate(): ptr ContextMenuHandlerObj =
+  result = cast[ptr ContextMenuHandlerObj](
+    allocShared0(sizeof(ContextMenuHandlerObj)))
+  initBase[ContextMenuHandlerObj](addr result.handler.base,
+    sizeof(CefContextMenuHandlerT).csize_t)
+  result.handler.base.release = contextMenuRelease
+  result.handler.onBeforeContextMenu = contextMenuOnBefore
+  result.refCount = 1
+
+proc findHandlerCreate(): ptr FindHandlerObj =
+  result = cast[ptr FindHandlerObj](allocShared0(sizeof(FindHandlerObj)))
+  initBase[FindHandlerObj](addr result.handler.base,
+    sizeof(CefFindHandlerT).csize_t)
+  result.handler.base.release = findRelease
+  result.handler.onFindResult = findOnFindResult
+  result.refCount = 1
+
+proc jsdialogHandlerCreate(): ptr JsdialogHandlerObj =
+  result = cast[ptr JsdialogHandlerObj](allocShared0(sizeof(JsdialogHandlerObj)))
+  initBase[JsdialogHandlerObj](addr result.handler.base,
+    sizeof(CefJsdialogHandlerT).csize_t)
+  result.handler.base.release = jsdialogRelease
+  result.handler.onJsdialog = jsdialogOn
+  result.handler.onBeforeUnloadDialog = jsdialogOnBeforeUnload
+  result.refCount = 1
+
+proc dragHandlerCreate(): ptr DragHandlerObj =
+  result = cast[ptr DragHandlerObj](allocShared0(sizeof(DragHandlerObj)))
+  initBase[DragHandlerObj](addr result.handler.base,
+    sizeof(CefDragHandlerT).csize_t)
+  result.handler.base.release = dragRelease
+  result.handler.onDragEnter = dragOnEnter
+  result.refCount = 1
+
+proc cookieVisit(self: ptr CefCookieVisitorT; cookie: ptr CefCookieT;
+    count: cint; total: cint;
+    deleteCookie: ptr cint): cint {.
+    cdecl, raises: [].} =
+  discard self
+  deleteCookie[] = 0
+  echo "[cefsimple] cookie ", count, "/", total, ": ",
+    toNimString(cast[ptr CefStringUtf16T](addr cookie.name)), "=",
+    toNimString(cast[ptr CefStringUtf16T](addr cookie.value))
+  # NOTE: CefCookieT is a plain data struct snapshot, not refcounted.
+  1
+
+proc cookieVisitorCreate(): ptr CookieVisitorObj =
+  result = cast[ptr CookieVisitorObj](allocShared0(sizeof(CookieVisitorObj)))
+  initBase[CookieVisitorObj](addr result.visitor.base,
+    sizeof(CefCookieVisitorT).csize_t)
+  result.visitor.base.release = cookieVisitorRelease
+  result.visitor.visit = cookieVisit
+  result.refCount = 1
+
+proc setCookieOnComplete(self: ptr CefSetCookieCallbackT;
+    success: cint) {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] set-cookie success=", success
+  let ctx = cefRequestContextGetGlobalContext()
+  if ctx != nil:
+    let mgr = ctx.getCookieManager(ctx, nil)
+    if mgr != nil:
+      var url = initCefStringOrEmpty("https://example.com")
+      let visitor = cookieVisitorCreate()
+      discard mgr.visitUrlCookies(mgr, url.unsafePtr(), 1,
+        addr visitor.visitor)
+      discard releaseRef(baseOf(mgr))
+    discard releaseRef(baseOf(ctx))
+
+proc setCookieCallbackCreate(): ptr SetCookieCallbackObj {.raises: [].} =
+  result = cast[ptr SetCookieCallbackObj](
+    allocShared0(sizeof(SetCookieCallbackObj)))
+  initBase[SetCookieCallbackObj](addr result.callback.base,
+    sizeof(CefSetCookieCallbackT).csize_t)
+  result.callback.base.release = setCookieRelease
+  result.callback.onComplete = setCookieOnComplete
+  result.refCount = 1
+
+proc printOnPrintStart(self: ptr CefPrintHandlerT;
+    browser: ptr CefBrowserT) {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] print start"
+  discard releaseRef(baseOf(browser))
+
+proc printOnPrintSettings(self: ptr CefPrintHandlerT;
+    browser: ptr CefBrowserT; settings: ptr CefPrintSettingsT;
+    getDefaults: cint) {.cdecl, raises: [].} =
+  discard self
+  discard getDefaults
+  discard settings
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(settings))
+
+proc printOnPrintDialog(self: ptr CefPrintHandlerT;
+    browser: ptr CefBrowserT; hasSelection: cint;
+    callback: ptr CefPrintDialogCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] print dialog handled hasSelection=", hasSelection
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(callback))
+  1
+
+proc printOnPrintJob(self: ptr CefPrintHandlerT; browser: ptr CefBrowserT;
+    documentName: ptr CefStringT; pdfFilePath: ptr CefStringT;
+    callback: ptr CefPrintJobCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  discard pdfFilePath
+  echo "[cefsimple] print job: ",
+    toNimString(cast[ptr CefStringUtf16T](documentName))
+  callback.cont(callback)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(callback))
+  1
+
+proc printOnPrintReset(self: ptr CefPrintHandlerT;
+    browser: ptr CefBrowserT) {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] print reset"
+  discard releaseRef(baseOf(browser))
+
+proc mediaOnSinks(self: ptr CefMediaObserverT; sinksCount: csize_t;
+    sinks: ptr ptr CefMediaSinkT) {.cdecl, raises: [].} =
+  discard self
+  discard sinks
+  echo "[cefsimple] media sinks=", sinksCount.int
+
+proc mediaObserverCreate(): ptr MediaObserverObj =
+  result = cast[ptr MediaObserverObj](allocShared0(sizeof(MediaObserverObj)))
+  initBase[MediaObserverObj](addr result.observer.base,
+    sizeof(CefMediaObserverT).csize_t)
+  result.observer.base.release = mediaSinksRelease
+  result.observer.onSinks = mediaOnSinks
+  result.refCount = 1
+
+proc devToolsOnMessage(self: ptr CefDevToolsMessageObserverT;
+    browser: ptr CefBrowserT; message: pointer;
+    messageSize: csize_t): cint {.cdecl, raises: [].} =
+  discard self
+  var text = newString(messageSize.int)
+  if messageSize > 0:
+    copyMem(addr text[0], message, messageSize.int)
+  echo "[cefsimple] devtools message: ", text
+  discard releaseRef(baseOf(browser))
+  1
+
+proc devToolsOnMethodResult(self: ptr CefDevToolsMessageObserverT;
+    browser: ptr CefBrowserT; messageId: cint; success: cint;
+    result: pointer; resultSize: csize_t) {.cdecl, raises: [].} =
+  discard self
+  discard result
+  discard resultSize
+  echo "[cefsimple] devtools result id=", messageId, " success=", success
+  discard releaseRef(baseOf(browser))
+
+proc devToolsObserverCreate(): ptr DevToolsObserverObj {.raises: [].} =
+  result = cast[ptr DevToolsObserverObj](
+    allocShared0(sizeof(DevToolsObserverObj)))
+  initBase[DevToolsObserverObj](addr result.observer.base,
+    sizeof(CefDevToolsMessageObserverT).csize_t)
+  result.observer.base.release = devToolsRelease
+  result.observer.onDevToolsMessage = devToolsOnMessage
+  result.observer.onDevToolsMethodResult = devToolsOnMethodResult
+  result.refCount = 1
+
+proc printHandlerCreate(): ptr PrintHandlerObj =
+  result = cast[ptr PrintHandlerObj](allocShared0(sizeof(PrintHandlerObj)))
+  initBase[PrintHandlerObj](addr result.handler.base,
+    sizeof(CefPrintHandlerT).csize_t)
+  result.handler.base.release = printRelease
+  result.handler.onPrintStart = printOnPrintStart
+  result.handler.onPrintSettings = printOnPrintSettings
+  result.handler.onPrintDialog = printOnPrintDialog
+  result.handler.onPrintJob = printOnPrintJob
+  result.handler.onPrintReset = printOnPrintReset
   result.refCount = 1
 
 # --------------------------------------------------------------------------
@@ -755,6 +1270,46 @@ proc clientGetKeyboardHandler(self: ptr CefClientT): ptr CefKeyboardHandlerT {.
     return addr handler.keyboardHandler.handler
   nil
 
+proc clientGetContextMenuHandler(self: ptr CefClientT): ptr CefContextMenuHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gContextMenuTest and handler.contextMenuHandler != nil:
+    addRef(baseOf(addr handler.contextMenuHandler.handler))
+    return addr handler.contextMenuHandler.handler
+  nil
+
+proc clientGetFindHandler(self: ptr CefClientT): ptr CefFindHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gFindTest and handler.findHandler != nil:
+    addRef(baseOf(addr handler.findHandler.handler))
+    return addr handler.findHandler.handler
+  nil
+
+proc clientGetJsdialogHandler(self: ptr CefClientT): ptr CefJsdialogHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gJsdialogTest and handler.jsdialogHandler != nil:
+    addRef(baseOf(addr handler.jsdialogHandler.handler))
+    return addr handler.jsdialogHandler.handler
+  nil
+
+proc clientGetDragHandler(self: ptr CefClientT): ptr CefDragHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gDragTest and handler.dragHandler != nil:
+    addRef(baseOf(addr handler.dragHandler.handler))
+    return addr handler.dragHandler.handler
+  nil
+
+proc clientGetPrintHandler(self: ptr CefClientT): ptr CefPrintHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gPrintTest and handler.printHandler != nil:
+    addRef(baseOf(addr handler.printHandler.handler))
+    return addr handler.printHandler.handler
+  nil
+
 proc clientCreate(): ptr ClientObj =
   result = cast[ptr ClientObj](allocShared0(sizeof(ClientObj)))
   initBase[ClientObj](addr result.client.base, sizeof(CefClientT).csize_t)
@@ -765,12 +1320,22 @@ proc clientCreate(): ptr ClientObj =
   result.client.getDownloadHandler = clientGetDownloadHandler
   result.client.getPermissionHandler = clientGetPermissionHandler
   result.client.getKeyboardHandler = clientGetKeyboardHandler
+  result.client.getContextMenuHandler = clientGetContextMenuHandler
+  result.client.getFindHandler = clientGetFindHandler
+  result.client.getJsdialogHandler = clientGetJsdialogHandler
+  result.client.getDragHandler = clientGetDragHandler
+  result.client.getPrintHandler = clientGetPrintHandler
   result.displayHandler = displayHandlerCreate(result)
   result.lifeSpanHandler = lifeSpanHandlerCreate(result)
   result.loadHandler = loadHandlerCreate(result)
   result.downloadHandler = downloadHandlerCreate()
   result.permissionHandler = permissionHandlerCreate()
   result.keyboardHandler = keyboardHandlerCreate()
+  result.contextMenuHandler = contextMenuHandlerCreate()
+  result.findHandler = findHandlerCreate()
+  result.jsdialogHandler = jsdialogHandlerCreate()
+  result.dragHandler = dragHandlerCreate()
+  result.printHandler = printHandlerCreate()
   result.refCount = 1
   if gClient == nil:
     gClient = result
@@ -810,6 +1375,7 @@ proc browserViewDelegateOnPopupCreated(self: ptr CefBrowserViewDelegateT;
     delegate.runtimeStyle, CEF_SHOW_STATE_NORMAL, delegate.owner)
   if windowDelegate != nil:
     discard cefWindowCreateTopLevel(addr windowDelegate.delegate)
+
   discard releaseRef(baseOf(browserView))
   1
 
@@ -1024,6 +1590,50 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     # Factory ownership transferred to the registry; our creation ref
     # is intentionally leaked (registry holds it for process lifetime).
     url = asciiString("nimtest://local/hello")
+  var cmSwitch = asciiString("contextmenu-test")
+  if commandLine.hasSwitch(commandLine, cmSwitch.unsafePtr()) != 0:
+    gContextMenuTest = true
+  var findSwitch = asciiString("find-test")
+  if commandLine.hasSwitch(commandLine, findSwitch.unsafePtr()) != 0:
+    gFindTest = true
+  var jsdSwitch = asciiString("jsdialog-test")
+  if commandLine.hasSwitch(commandLine, jsdSwitch.unsafePtr()) != 0:
+    gJsdialogTest = true
+  var dragSwitch = asciiString("drag-test")
+  if commandLine.hasSwitch(commandLine, dragSwitch.unsafePtr()) != 0:
+    gDragTest = true
+  var cookieSwitch = asciiString("cookie-test")
+  if commandLine.hasSwitch(commandLine, cookieSwitch.unsafePtr()) != 0:
+    gCookieTest = true
+  var printSwitch = asciiString("print-test")
+  if commandLine.hasSwitch(commandLine, printSwitch.unsafePtr()) != 0:
+    gPrintTest = true
+  var mrSwitch = asciiString("mediarouter-test")
+  if commandLine.hasSwitch(commandLine, mrSwitch.unsafePtr()) != 0:
+    gMediaRouterTest = true
+  var dtSwitch = asciiString("devtools-test")
+  if commandLine.hasSwitch(commandLine, dtSwitch.unsafePtr()) != 0:
+    gDevtoolsTest = true
+  var a11ySwitch = asciiString("a11y-test")
+  if commandLine.hasSwitch(commandLine, a11ySwitch.unsafePtr()) != 0:
+    gA11yTest = true
+  var fsSwitch = asciiString("filescheme-test")
+  if commandLine.hasSwitch(commandLine, fsSwitch.unsafePtr()) != 0:
+    gFileSchemeTest = true
+    try:
+      createDir("build/filescheme")
+      writeFile("build/filescheme/smoke.txt", "from-file")
+    except Exception:
+      discard
+    gResourceManager = newResourceManager()
+    var absRoot = "build/filescheme"
+    try:
+      absRoot = getCurrentDir() / "build" / "filescheme"
+    except Exception:
+      discard
+    discard gResourceManager.addDirectoryProvider("filescheme", "local",
+      absRoot)
+    url = asciiString("filescheme://local/smoke.txt")
 
   var browserSettings: CefBrowserSettingsT
   browserSettings.size = sizeof(CefBrowserSettingsT).csize_t
@@ -1049,6 +1659,12 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     CEF_RUNTIME_STYLE_DEFAULT, CEF_SHOW_STATE_NORMAL, gClient)
   doAssert windowDelegate != nil
   discard cefWindowCreateTopLevel(addr windowDelegate.delegate)
+
+  if gMediaRouterTest:
+    let initCb = mediaRouterInitCreate()
+    let router = cefMediaRouterGetGlobal(addr initCb.callback)
+    if router != nil:
+      initCb.router = router
 
   # Smoke-test support: --quit-after-ms=N posts a task that quits the
   # message loop after N milliseconds (cefShutdown then closes browsers).
@@ -1097,14 +1713,31 @@ proc appOnRegisterCustomSchemes(self: ptr CefAppT;
   discard self
   # NOTE: CEF requires schemes to be registered identically in all
   # processes; command-line switches are not reliably propagated to
-  # subprocess argv, so register unconditionally (the factory is only
-  # installed in scheme-test mode, in the browser process).
-  block:
-    var name = initCefStringAsciiOrEmpty("nimtest")
-    let options = (CEF_SCHEME_OPTION_STANDARD.int or
-      CEF_SCHEME_OPTION_LOCAL.int or CEF_SCHEME_OPTION_SECURE.int or
-      CEF_SCHEME_OPTION_FETCH_ENABLED.int).cint
-    discard registrar.addCustomScheme(registrar, name.unsafePtr(), options)
+  # subprocess argv, so register unconditionally (factories are only
+  # installed in the respective smoke modes, in the browser process).
+  let options = (CEF_SCHEME_OPTION_STANDARD.int or
+    CEF_SCHEME_OPTION_LOCAL.int or CEF_SCHEME_OPTION_SECURE.int or
+    CEF_SCHEME_OPTION_FETCH_ENABLED.int).cint
+  var nimtestName = initCefStringAsciiOrEmpty("nimtest")
+  discard registrar.addCustomScheme(registrar, nimtestName.unsafePtr(),
+    options)
+  var fileName = initCefStringAsciiOrEmpty("filescheme")
+  discard registrar.addCustomScheme(registrar, fileName.unsafePtr(), options)
+
+proc appOnBeforeCommandLine(self: ptr CefAppT;
+    processType: ptr CefStringT;
+    commandLine: ptr CefCommandLineT) {.cdecl, raises: [].} =
+  discard self
+  discard processType
+  # Disable the Chromium zygote: zygote children are forked from the
+  # browser process mid-Nim-main, inheriting Nim runtime/stack state;
+  # on this platform they intermittently report stack-smashing at
+  # subprocess shutdown (deterministic under parallel termination,
+  # also reproduced with upstream's C example - see README). Without
+  # the zygote, subprocesses are exec'd directly (still sandboxed via
+  # namespace/seccomp) at a small startup cost.
+  var sw = initCefStringAsciiOrEmpty("no-zygote")
+  commandLine.appendSwitch(commandLine, sw.unsafePtr())
 
 proc appCreate(): ptr AppObj =
   result = cast[ptr AppObj](allocShared0(sizeof(AppObj)))
@@ -1113,6 +1746,7 @@ proc appCreate(): ptr AppObj =
   result.app.getBrowserProcessHandler = appGetBrowserProcessHandler
   installRenderBridge(addr result.app)
   result.app.onRegisterCustomSchemes = appOnRegisterCustomSchemes
+  result.app.onBeforeCommandLineProcessing = appOnBeforeCommandLine
   result.browserProcessHandler = bphCreate()
   result.refCount = 1
 
