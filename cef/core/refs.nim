@@ -98,3 +98,10 @@ proc assertUiThread*(where: static[string]) {.raises: [].} =
   ## Assert (debug builds) that the caller is on CEF's UI thread.
   doAssert cefCurrentlyOn(TID_UI) != 0,
     where & " must be called on the CEF UI thread"
+
+proc detach*[T](r: var OwnedRef[T]): ptr T {.inline.} =
+  ## Relinquish ownership without releasing: the caller (or CEF, for
+  ## ownership-transferring calls like sendProcessMessage) now owns
+  ## the reference.
+  result = r.raw
+  r.raw = nil

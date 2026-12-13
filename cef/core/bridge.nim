@@ -86,9 +86,9 @@ proc browserOnProcessMessage(self: ptr CefClientT; browser: ptr CefBrowserT;
   var handled: cint = 0
   if messageName(message) == "nimBridge.query":
     handled = 1
-    let args = message.getArgumentList(message)
-    let queryId = args.getInt(args, 0)
-    let request = argString(args, 1)
+    let args = takeOwned(message.getArgumentList(message))
+    let queryId = args.borrow().getInt(args.borrow(), 0)
+    let request = argString(args.borrow(), 1)
     var response = "{\"error\":\"no bridge handler registered\"}"
     var success = false
     let handler = browserHandlers.getOrDefault(cast[uint](self))
@@ -96,18 +96,18 @@ proc browserOnProcessMessage(self: ptr CefClientT; browser: ptr CefBrowserT;
       (response, success) = handler(browser.getIdentifier(browser), request)
 
     var respName = initCefStringAsciiOrEmpty("nimBridge.response")
-    let respMsg = cefProcessMessageCreate(respName.unsafePtr())
-    let respArgs = respMsg.getArgumentList(respMsg)
-    discard respArgs.setInt(respArgs, 0, queryId)
-    discard respArgs.setInt(respArgs, 1, if success: 1 else: 0)
+    var respMsg = takeOwned(cefProcessMessageCreate(respName.unsafePtr()))
+    let respArgs = takeOwned(respMsg.borrow().getArgumentList(
+      respMsg.borrow()))
+    discard respArgs.borrow().setInt(respArgs.borrow(), 0, queryId)
+    discard respArgs.borrow().setInt(respArgs.borrow(), 1,
+      if success: 1 else: 0)
     var respStr = initCefStringOrEmpty(response)
-    discard respArgs.setString(respArgs, 2, respStr.unsafePtr())
-    # sendProcessMessage takes ownership of the message reference:
-    # do not release respMsg after sending (that frees it before async
-    # delivery to the renderer).
-    frame.sendProcessMessage(frame, PID_RENDERER, respMsg)
-    discard releaseRef(baseOf(respArgs))
-    discard releaseRef(baseOf(args))
+    discard respArgs.borrow().setString(respArgs.borrow(), 2,
+      respStr.unsafePtr())
+    # sendProcessMessage transfers ownership of the message; detach so
+    # scope exit does not release it before async delivery.
+    frame.sendProcessMessage(frame, PID_RENDERER, respMsg.detach())
 
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(frame))
@@ -131,13 +131,13 @@ proc sendBridgeEvent*(browser: ptr CefBrowserT; payload: string): bool =
   if frame.borrow() == nil:
     return false
   var msgName = initCefStringAsciiOrEmpty("nimBridge.event")
-  let msg = cefProcessMessageCreate(msgName.unsafePtr())
-  let args = msg.getArgumentList(msg)
+  var msg = takeOwned(cefProcessMessageCreate(msgName.unsafePtr()))
+  let args = takeOwned(msg.borrow().getArgumentList(msg.borrow()))
   var payloadStr = initCefStringOrEmpty(payload)
-  discard args.setString(args, 0, payloadStr.unsafePtr())
-  # Ownership transfers on send; do not release msg afterwards.
-  frame.borrow().sendProcessMessage(frame.borrow(), PID_RENDERER, msg)
-  discard releaseRef(baseOf(args))
+  discard args.borrow().setString(args.borrow(), 0, payloadStr.unsafePtr())
+  # Ownership transfers on send; detach so scope exit does not release.
+  frame.borrow().sendProcessMessage(frame.borrow(), PID_RENDERER,
+    msg.detach())
   true
 
 # --------------------------------------------------------------------------
@@ -207,14 +207,14 @@ proc v8QueryExecute(self: ptr CefV8HandlerT; name: ptr CefStringT;
     else: ""
 
   var msgName = initCefStringAsciiOrEmpty("nimBridge.query")
-  let msg = cefProcessMessageCreate(msgName.unsafePtr())
-  let args = msg.getArgumentList(msg)
-  discard args.setInt(args, 0, queryId)
+  var msg = takeOwned(cefProcessMessageCreate(msgName.unsafePtr()))
+  let args = takeOwned(msg.borrow().getArgumentList(msg.borrow()))
+  discard args.borrow().setInt(args.borrow(), 0, queryId)
   var dataStr = initCefStringOrEmpty(data)
-  discard args.setString(args, 1, dataStr.unsafePtr())
-  # Ownership transfers on send; do not release msg afterwards.
-  handler.frame.sendProcessMessage(handler.frame, PID_BROWSER, msg)
-  discard releaseRef(baseOf(args))
+  discard args.borrow().setString(args.borrow(), 1, dataStr.unsafePtr())
+  # Ownership transfers on send; detach so scope exit does not release.
+  handler.frame.sendProcessMessage(handler.frame, PID_BROWSER,
+    msg.detach())
   1
 
 proc v8QueryHandlerCreate(frame: ptr CefFrameT): ptr V8QueryHandlerObj =
@@ -296,24 +296,23 @@ proc renderOnProcessMessageReceived(self: ptr CefRenderProcessHandlerT;
   let name = messageName(message)
   if name == "nimBridge.response" or name == "nimBridge.event":
     handled = 1
-    let args = message.getArgumentList(message)
+    let args = takeOwned(message.getArgumentList(message))
     var js: string
     if name == "nimBridge.response":
-      let queryId = args.getInt(args, 0)
-      let success = args.getInt(args, 1) != 0
-      let response = argString(args, 2)
+      let queryId = args.borrow().getInt(args.borrow(), 0)
+      let success = args.borrow().getInt(args.borrow(), 1) != 0
+      let response = argString(args.borrow(), 2)
       js = "window.__nimBridgeResponse && window.__nimBridgeResponse(" &
         $queryId & ", " & (if success: "true" else: "false") & ", " &
         $(%response) & ")"
     else:
-      let payload = argString(args, 0)
+      let payload = argString(args.borrow(), 0)
       js = "window.__nimBridgeEvent && window.__nimBridgeEvent(" &
         $(%payload) & ")"
     var jsStr = initCefStringOrEmpty(js)
     var emptyUrl: CefStringUtf16T
     frame.executeJavaScript(frame, jsStr.unsafePtr(),
       cast[ptr CefStringT](addr emptyUrl), 0)
-    discard releaseRef(baseOf(args))
 
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(frame))
