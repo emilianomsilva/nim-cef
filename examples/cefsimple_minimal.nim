@@ -86,6 +86,11 @@ type
     task: CefTaskT
     refCount: int
 
+  DragTaskObj = object
+    task: CefTaskT
+    refCount: int
+    stage: cint
+
   DownloadHandlerObj = object
     handler: CefDownloadHandlerT
     refCount: int
@@ -165,6 +170,7 @@ var gDownloadTest = false
 var gPermissionTest = false
 var gKeyboardTest = false
 var gKeyboardSent = false
+var gDragSent = false
 var gSchemeTest = false
 var gContextMenuTest = false
 var gFindTest = false
@@ -215,6 +221,8 @@ proc browserViewDelegateRelease(self: ptr CefBaseRefCountedT): cint {.
 proc windowDelegateRelease(self: ptr CefBaseRefCountedT): cint {.
   cdecl, raises: [].}
 proc quitTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc dragTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc dragTaskCreate(stage: cint): ptr DragTaskObj {.raises: [].}
 proc downloadRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc permissionRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc keyboardRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
@@ -350,6 +358,59 @@ proc quitTaskExecute(self: ptr CefTaskT) {.cdecl, raises: [].} =
       discard releaseRef(baseOf(host))
   else:
     cefQuitMessageLoop()
+
+proc dragTaskExecute(self: ptr CefTaskT) {.cdecl, raises: [].} =
+  let task = cast[ptr DragTaskObj](self)
+  let browser = if gClient != nil: gClient.browser else: nil
+  if browser == nil:
+    return
+  if task.stage == 0:
+    let frame = browser.getMainFrame(browser)
+    if frame != nil:
+      var js = initCefStringOrEmpty(
+        "var d=document.createElement('div');d.draggable=true;" &
+        "d.textContent='drag-me';" &
+        "d.style.cssText='position:fixed;left:50px;top:50px;" &
+        "width:100px;height:100px;background:red;';" &
+        "document.body.appendChild(d);document.title='drag-ready';")
+      var emptyUrl: CefStringUtf16T
+      frame.executeJavaScript(frame, js.unsafePtr(),
+        cast[ptr CefStringT](addr emptyUrl), 0)
+      discard releaseRef(baseOf(frame))
+    let next = dragTaskCreate(1)
+    discard cefPostDelayedTask(TID_UI, addr next.task, 500)
+  else:
+    let host = browser.getHost(browser)
+    if host == nil:
+      return
+    var ev: CefMouseEventT
+    ev.x = 75
+    ev.y = 75
+    ev.modifiers = CEF_EVENTFLAG_LEFT_MOUSE_BUTTON.int.Uint32T
+    host.sendMouseClickEvent(host, addr ev, CEF_MOUSE_BUTTON_LEFT, 0, 1)
+    ev.x = 150
+    ev.y = 150
+    host.sendMouseMoveEvent(host, addr ev, 0)
+    ev.x = 200
+    ev.y = 200
+    host.sendMouseMoveEvent(host, addr ev, 0)
+    host.sendMouseClickEvent(host, addr ev, CEF_MOUSE_BUTTON_LEFT, 1, 1)
+    discard releaseRef(baseOf(host))
+
+proc dragTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  let obj = cast[ptr DragTaskObj](self)
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc dragTaskCreate(stage: cint): ptr DragTaskObj {.raises: [].} =
+  result = cast[ptr DragTaskObj](allocShared0(sizeof(DragTaskObj)))
+  initBase[DragTaskObj](addr result.task.base, sizeof(CefTaskT).csize_t)
+  result.task.base.release = dragTaskRelease
+  result.task.execute = dragTaskExecute
+  result.stage = stage
+  result.refCount = 1
 
 proc quitTaskCreate(): ptr QuitTaskObj =
   result = cast[ptr QuitTaskObj](allocShared0(sizeof(QuitTaskObj)))
@@ -522,26 +583,10 @@ proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
     var emptyUrl5: CefStringUtf16T
     frame.executeJavaScript(frame, js.unsafePtr(),
       cast[ptr CefStringT](addr emptyUrl5), 0)
-  if gDragTest and frame.isMain(frame) != 0:
-    let host = browser.getHost(browser)
-    if host != nil:
-      let dd = cefDragDataCreate()
-      if dd != nil:
-        var frag = initCefStringOrEmpty("smoke-fragment")
-        dd.setFragmentText(dd, frag.unsafePtr())
-        var linkUrl = initCefStringAsciiOrEmpty("https://example.com/")
-        dd.setLinkUrl(dd, linkUrl.unsafePtr())
-        var ev: CefMouseEventT
-        ev.x = 100
-        ev.y = 100
-        ev.modifiers = CEF_EVENTFLAG_LEFT_MOUSE_BUTTON.int.Uint32T
-        host.dragTargetDragEnter(host, dd, addr ev, DRAG_OPERATION_COPY)
-        host.dragTargetDragOver(host, addr ev, DRAG_OPERATION_COPY)
-        host.dragTargetDragLeave(host)
-        # NOTE: dragData ownership is murky here (releasing it crashed);
-        # leak the creation ref for the smoke test's lifetime.
-        discard dd
-      discard releaseRef(baseOf(host))
+  if gDragTest and frame.isMain(frame) != 0 and not gDragSent:
+    gDragSent = true
+    let dragTask = dragTaskCreate(0)
+    discard cefPostDelayedTask(TID_UI, addr dragTask.task, 300)
   if gCookieTest and frame.isMain(frame) != 0:
     let ctx = cefRequestContextGetGlobalContext()
     if ctx != nil:
