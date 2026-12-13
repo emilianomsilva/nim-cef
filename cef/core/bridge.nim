@@ -123,10 +123,12 @@ proc installBrowserBridge*(client: ptr CefClientT; handler: BridgeHandler) =
 proc sendBridgeEvent*(browser: ptr CefBrowserT; payload: string): bool =
   ## Push an event to `window.__nimBridgeEvent` in the browser's main
   ## frame renderer. Returns false if the browser has no main frame.
+  ## `browser` is borrowed. Must be called on the CEF UI thread.
+  assertUiThread("sendBridgeEvent")
   if browser == nil:
     return false
-  let frame = browser.getMainFrame(browser)
-  if frame == nil:
+  let frame = takeOwned(browser.getMainFrame(browser))
+  if frame.borrow() == nil:
     return false
   var msgName = initCefStringAsciiOrEmpty("nimBridge.event")
   let msg = cefProcessMessageCreate(msgName.unsafePtr())
@@ -134,9 +136,8 @@ proc sendBridgeEvent*(browser: ptr CefBrowserT; payload: string): bool =
   var payloadStr = initCefStringOrEmpty(payload)
   discard args.setString(args, 0, payloadStr.unsafePtr())
   # Ownership transfers on send; do not release msg afterwards.
-  frame.sendProcessMessage(frame, PID_RENDERER, msg)
+  frame.borrow().sendProcessMessage(frame.borrow(), PID_RENDERER, msg)
   discard releaseRef(baseOf(args))
-  discard releaseRef(baseOf(frame))
   true
 
 # --------------------------------------------------------------------------

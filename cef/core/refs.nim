@@ -53,3 +53,48 @@ proc releaseRef*(p: ptr CefBaseRefCountedT): cint {.inline.} =
 proc releaseRef*[T](p: ptr T): cint {.inline.} =
   ## Decrement the reference count of any refcounted CEF struct. Null-safe.
   releaseRef(baseOf(p))
+
+# --------------------------------------------------------------------------
+# OwnedRef[T]: shared-ownership handle (CefRefPtr analogue).
+#
+# Copying an OwnedRef addRefs; destroying it releases. Use it for values
+# where an API transfers a new reference to the caller (e.g.
+# CefBrowser::GetHost, CefBrowserView::GetBrowser,
+# CefBrowser::GetMainFrame). `borrow` gives back the raw pointer as a
+# borrowed view: do not release papers obtained that way (and never
+# release borrowed pointers from lookups such as
+# cef_browser_view_get_for_browser / CefView::GetWindow at all).
+# --------------------------------------------------------------------------
+
+type
+  OwnedRef*[T] = object
+    ## Shared-ownership handle to a refcounted CEF struct.
+    raw: ptr T
+
+proc `=destroy`*[T](r: var OwnedRef[T]) =
+  if r.raw != nil:
+    discard releaseRef(baseOf(r.raw))
+    r.raw = nil
+
+proc `=copy`*[T](dst: var OwnedRef[T]; src: OwnedRef[T]) =
+  `=destroy`(dst)
+  if src.raw != nil:
+    addRef(baseOf(src.raw))
+  dst.raw = src.raw
+
+proc takeOwned*[T](p: ptr T): OwnedRef[T] =
+  ## Take ownership of an existing +1 reference (no addRef).
+  OwnedRef[T](raw: p)
+
+proc borrow*[T](r: OwnedRef[T]): ptr T {.inline.} =
+  ## Borrowed raw pointer; the OwnedRef keeps the object alive.
+  r.raw
+
+proc releaseOwned*[T](r: var OwnedRef[T]) =
+  ## Release the owned reference now and clear the handle.
+  `=destroy`(r)
+
+proc assertUiThread*(where: static[string]) {.raises: [].} =
+  ## Assert (debug builds) that the caller is on CEF's UI thread.
+  doAssert cefCurrentlyOn(TID_UI) != 0,
+    where & " must be called on the CEF UI thread"
