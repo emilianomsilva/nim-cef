@@ -5,14 +5,17 @@ generated from CEF's C API. Clean-room successor to the unmaintained
 nimCEF (CEF3/Chromium 54 era): the raw layer is regenerated from a pinned
 modern CEF distribution, and the safe layer is designed for Nim 2.x.
 
-**Status:** bindings milestone complete. The raw C API layer compiles
-strict-clean, all 70 verified struct sizes match the C headers, the
-string core is tested, and `examples/cefsimple_minimal.nim` (a port of
-upstream's `cefsimple_capi` Views example) loads a real page and shuts
-down gracefully. CEF **158.0.7+g8900448+chromium-158.0.8127.108** is
-pinned; Linux x86_64 is verified, other platforms are wired up but not
-yet exercised. The Artyplexer multiplexer will be built on this library
-later.
+**Status:** bindings + bridge milestone complete. The raw C API layer
+compiles strict-clean, all 70 verified struct sizes match the C
+headers, the string core is tested, the pure-Nim JS bridge
+(`cef/core/bridge.nim`) round-trips queries and push events, and
+`examples/cefsimple_minimal.nim` (a port of upstream's `cefsimple_capi`
+Views example) loads real pages, answers bridge queries
+(`--bridge-test`), pushes bridge events (`--bridge-event-test`), and
+shuts down gracefully (`--quit-after-ms`). CEF
+**158.0.7+g8900448+chromium-158.0.8127.108** is pinned; Linux x86_64 is
+verified, other platforms are wired up but not yet exercised. The
+Artyplexer multiplexer will be built on this library later.
 
 ## Quickstart
 
@@ -21,6 +24,7 @@ Requires Nim ≥ 2.0 and a C compiler.
 ```sh
 nimble download_cef   # fetch + verify + extract the pinned CEF distribution into vendor/
 nimble test           # layout + string tests (strict mode, see below)
+nimble smoke_bridge   # bridge round-trip + event + clean shutdown (needs a display)
 nim c -r examples/cefsimple_minimal.nim --url=https://example.com --quit-after-ms=3000
 ```
 
@@ -113,13 +117,25 @@ generator's fixup pipeline (never by editing generated output).
   for development. Real deployments stage a flat runtime directory
   (exe + `libcef.so` + resources + `locales/` + sandbox helper).
 - `CefMessageRouter` has **no C API** (it's a C++ wrapper-library
-  class). The planned bridge for guest↔host JS is a pure-Nim
-  mini-router over `CefV8Handler` + `CefProcessMessage` (both bound
-  here). Not yet implemented.
-- Known issue: during graceful shutdown the CEF subprocesses print
-  `*** stack smashing detected ***` twice (the main process still
-  exits 0). Under investigation; suspected in the subprocess
-  entry/exit path of the example's Nim `main`.
+  class), so `cef/core/bridge.nim` implements the bridge directly on
+  `CefV8Handler` + `CefProcessMessage`: `window.__nimBridge.query()`
+  (Promise) and `window.__nimBridgeEvent` push events. Two ownership
+  rules learned the hard way: `send_process_message` **transfers
+  ownership** of the message (releasing it after sending frees it
+  before async delivery — delivery to the renderer silently never
+  happens), and the `CefV8Value` returned by
+  `cef_v8_value_create_function` must **not** be released in
+  `OnContextCreated` (doing so hangs the renderer; one ref per
+  context is leaked and reclaimed with the context).
+- Known issue (upstream/environmental): when several CEF instances
+  run in parallel and terminate at roughly the same time, their
+  subprocesses print `*** stack smashing detected ***` twice each
+  (main processes still exit 0). Reproduced identically with
+  upstream's C `cefsimple_capi` built against the same distribution,
+  and never observed in 30+ single-instance runs; graceful close
+  (`closeBrowser` with `force=0`, as the example's quit task does)
+  reduces it. Not caused by these bindings — do not chase it in
+  application code.
 
 ## License
 

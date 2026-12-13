@@ -21,3 +21,6 @@ task generate, "Regenerate cef/raw/cef_all.nim from the CEF C API headers":
 task test, "Build and run tests":
   exec "nim c -r tests/t_layout.nim"
   exec "nim c -r tests/t_strings.nim"
+
+task smoke_bridge, "Run the bridge smoke test (needs a display)":
+  exec "sh tests/smoke_bridge.sh"
