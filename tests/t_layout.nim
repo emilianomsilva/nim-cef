@@ -85,4 +85,6 @@ check("cef_image_t", CefImageT)
 check("cef_media_router_t", CefMediaRouterT)
 check("cef_navigation_entry_t", CefNavigationEntryT)
 
+include layout_offsets
+
 echo "t_layout: all ", LayoutSizes.len, " struct sizes match the C probe"

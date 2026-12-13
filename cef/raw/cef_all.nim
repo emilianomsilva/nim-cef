@@ -15,28 +15,8 @@ type
   CefStringT* = CefStringUtf16T
   CefCharT* = Char16T
   CefStringUserfreeT* = ptr CefStringUtf16T
-  CefErrorCodeT* = cint
-  CefWindowOpenDispositionT* = cint
-  CefPermissionRequestTypesT* = cint
-  CefPostDataElementTypeT* = cint
-  CefChannelLayoutT* = cint
-  CefChromePageActionIconTypeT* = cint
-  CefChromeToolbarButtonTypeT* = cint
-  CefTaskTypeT* = cint
   CefColorT* = uint32
-  CefContentSettingTypesT* = cint
-  CefContentSettingValuesT* = cint
-  CefEventFlagsT* = uint32
   CefPlatformThreadIdT* = int
-  CefPointerTypeT* = cint
-  CefKeyEventTypeT* = cint
-  CefMouseButtonTypeT* = cint
-  CefGestureInputEventTypeT* = cint
-  CefGestureDeviceT* = cint
-  CefGestureScrollUnitsT* = cint
-  CefWheelEventPhaseT* = cint
-  CefMouseInputEventTypeT* = cint
-  CefTerminationStatusT* = cint
   UintptrT* = csize_t
   IntptrT* = int
   TimeT* = int
@@ -140,6 +120,29 @@ type
     railsMode*: int32
     accelerationRatioX*: float32
     accelerationRatioY*: float32
+  CefComponentStateT* = distinct cint
+  CefComponentUpdatePriorityT* = distinct cint
+  CefComponentUpdateErrorT* = distinct cint
+  CefWheelEventPhaseT* = distinct cint
+  CefGestureScrollUnitsT* = distinct cint
+  CefGestureDeviceT* = distinct cint
+  CefGestureInputEventTypeT* = distinct cint
+  CefMouseInputEventTypeT* = distinct cint
+  CefPointerTypeT* = distinct cint
+  CefMouseButtonTypeT* = distinct cint
+  CefKeyEventTypeT* = distinct cint
+  CefEventFlagsT* = distinct cint
+  CefContentSettingValuesT* = distinct cint
+  CefContentSettingTypesT* = distinct cint
+  CefPermissionRequestTypesT* = distinct cint
+  CefTaskTypeT* = distinct cint
+  CefChromeToolbarButtonTypeT* = distinct cint
+  CefChromePageActionIconTypeT* = distinct cint
+  CefChannelLayoutT* = distinct cint
+  CefPostDataElementTypeT* = distinct cint
+  CefTerminationStatusT* = distinct cint
+  CefWindowOpenDispositionT* = distinct cint
+  CefErrorCodeT* = distinct cint
   CefStringWideT* {.
                    bycopy.} = object
     str* {.importc: "str".}: ptr WcharT
@@ -9213,6 +9216,745 @@ type
         self: ptr CefUrlrequestClientT; isProxy: cint; host: ptr CefStringT; port: cint;
         realm: ptr CefStringT; scheme: ptr CefStringT; callback: ptr CefAuthCallbackT): cint {.
         cdecl, raises: [].}
+  CefComponentUpdateCallbackT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Called when the component update operation completes. |component_id| is
+    ##  the ID of the component that was updated. |error| contains the result of
+    ##  the operation.
+    ##
+    onComplete* {.importc: "on_complete".}: proc (
+        self: ptr CefComponentUpdateCallbackT; componentId: ptr CefStringT;
+        error: CefComponentUpdateErrorT) {.cdecl, raises: [].}
+  ##
+  ##  Structure representing a snapshot of a component's state at the time of
+  ##  retrieval. To get updated information, retrieve a new cef_component_t object
+  ##  via cef_component_updater_t::GetComponentByID or GetComponents. The
+  ##  functions of this structure may be called on any thread.
+  ##
+  ##  NOTE: This struct is allocated DLL-side.
+  ##
+  CefComponentT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Returns the unique identifier for this component.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getId* {.importc: "get_id".}: proc (self: ptr CefComponentT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the human-readable name of this component. Returns an NULL string
+    ##  if the component is not installed.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getName* {.importc: "get_name".}: proc (self: ptr CefComponentT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the version of this component as a string (e.g., "1.2.3.4").
+    ##  Returns an NULL string if the component is not installed.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getVersion* {.importc: "get_version".}: proc (self: ptr CefComponentT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the state of this component at the time this object was created. A
+    ##  component is considered installed when its state is one of:
+    ##  CEF_COMPONENT_STATE_UPDATED, CEF_COMPONENT_STATE_UP_TO_DATE, or
+    ##  CEF_COMPONENT_STATE_RUN.
+    ##
+    getState* {.importc: "get_state".}: proc (self: ptr CefComponentT): CefComponentStateT {.
+        cdecl, raises: [].}
+  ##
+  ##  This structure provides access to Chromium's component updater service,
+  ##  allowing clients to discover registered components and trigger on-demand
+  ##  updates. The functions of this structure may only be called on the browser
+  ##  process UI thread. If the CEF context is not initialized or the component
+  ##  updater service is not available, functions will return safe defaults (0,
+  ##  nullptr, or NULL).
+  ##
+  ##  NOTE: This struct is allocated DLL-side.
+  ##
+  CefComponentUpdaterT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Returns the number of registered components, or 0 if the service is not
+    ##  available.
+    ##
+    getComponentCount* {.importc: "get_component_count".}: proc (
+        self: ptr CefComponentUpdaterT): csize_t {.cdecl, raises: [].}
+    ##
+    ##  Populates |components| with all registered components. Any existing
+    ##  contents will be cleared first.
+    ##
+    getComponents* {.importc: "get_components".}: proc (
+        self: ptr CefComponentUpdaterT; componentsCount: ptr csize_t;
+        components: ptr ptr CefComponentT) {.cdecl, raises: [].}
+    ##
+    ##  Returns the component with the specified |component_id|, or nullptr if not
+    ##  found or the service is not available.
+    ##
+    getComponentById* {.importc: "get_component_by_id".}: proc (
+        self: ptr CefComponentUpdaterT; componentId: ptr CefStringT): ptr CefComponentT {.
+        cdecl, raises: [].}
+    ##
+    ##  Triggers an on-demand update for the component with the specified
+    ##  |component_id|. |priority| specifies whether the update should be
+    ##  processed in the background or foreground. Use
+    ##  CEF_COMPONENT_UPDATE_PRIORITY_FOREGROUND for user-initiated updates.
+    ##
+    ##  |callback| will be called asynchronously on the UI thread when the update
+    ##  operation completes. The callback is always executed, including when the
+    ##  component is already up-to-date (returns CEF_COMPONENT_UPDATE_ERROR_NONE),
+    ##  when the requested component doesn't exist, or when the service is
+    ##  unavailable (returns CEF_COMPONENT_UPDATE_ERROR_SERVICE_ERROR). The
+    ##  callback may be nullptr if no notification is needed.
+    ##
+    update* {.importc: "update".}: proc (self: ptr CefComponentUpdaterT;
+                                     componentId: ptr CefStringT;
+                                     priority: CefComponentUpdatePriorityT;
+        callback: ptr CefComponentUpdateCallbackT) {.cdecl, raises: [].}
+  ##
+  ##  Returns the global cef_component_updater_t singleton. Returns nullptr if
+  ##  called from the incorrect thread.
+  ##
+  CefResourceBundleT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Returns the localized string for the specified |string_id| or an NULL
+    ##  string if the value is not found. Use the cef_id_for_pack_string_name()
+    ##  function for version-safe mapping of string IDS names from
+    ##  cef_pack_strings.h to version-specific numerical |string_id| values.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getLocalizedString* {.importc: "get_localized_string".}: proc (
+        self: ptr CefResourceBundleT; stringId: cint): CefStringUserfreeT {.cdecl, raises: [].}
+    ##
+    ##  Returns a cef_binary_value_t containing the decompressed contents of the
+    ##  specified scale independent |resource_id| or NULL if not found. Use the
+    ##  cef_id_for_pack_resource_name() function for version-safe mapping of
+    ##  resource IDR names from cef_pack_resources.h to version-specific numerical
+    ##  |resource_id| values.
+    ##
+    getDataResource* {.importc: "get_data_resource".}: proc (
+        self: ptr CefResourceBundleT; resourceId: cint): ptr CefBinaryValueT {.cdecl, raises: [].}
+    ##
+    ##  Returns a cef_binary_value_t containing the decompressed contents of the
+    ##  specified |resource_id| nearest the scale factor |scale_factor| or NULL if
+    ##  not found. Use a |scale_factor| value of SCALE_FACTOR_NONE for scale
+    ##  independent resources or call GetDataResource instead. Use the
+    ##  cef_id_for_pack_resource_name() function for version-safe mapping of
+    ##  resource IDR names from cef_pack_resources.h to version-specific numerical
+    ##  |resource_id| values.
+    ##
+    getDataResourceForScale* {.importc: "get_data_resource_for_scale".}: proc (
+        self: ptr CefResourceBundleT; resourceId: cint; scaleFactor: CefScaleFactorT): ptr CefBinaryValueT {.
+        cdecl, raises: [].}
+  ##
+  ##  Returns the global resource bundle instance.
+  ##
+  CefServerT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Returns the task runner for the dedicated server thread.
+    ##
+    getTaskRunner* {.importc: "get_task_runner".}: proc (self: ptr CefServerT): ptr CefTaskRunnerT {.
+        cdecl, raises: [].}
+    ##
+    ##  Stop the server and shut down the dedicated server thread. See
+    ##  cef_server_handler_t::OnServerCreated documentation for a description of
+    ##  server lifespan.
+    ##
+    shutdown* {.importc: "shutdown".}: proc (self: ptr CefServerT) {.cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the server is currently running and accepting incoming
+    ##  connections. See cef_server_handler_t::OnServerCreated documentation for a
+    ##  description of server lifespan. This function must be called on the
+    ##  dedicated server thread.
+    ##
+    isRunning* {.importc: "is_running".}: proc (self: ptr CefServerT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the server address including the port number.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getAddress* {.importc: "get_address".}: proc (self: ptr CefServerT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the server currently has a connection. This function
+    ##  must be called on the dedicated server thread.
+    ##
+    hasConnection* {.importc: "has_connection".}: proc (self: ptr CefServerT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if |connection_id| represents a valid connection. This
+    ##  function must be called on the dedicated server thread.
+    ##
+    isValidConnection* {.importc: "is_valid_connection".}: proc (
+        self: ptr CefServerT; connectionId: cint): cint {.cdecl, raises: [].}
+    ##
+    ##  Send an HTTP 200 "OK" response to the connection identified by
+    ##  |connection_id|. |content_type| is the response content type (e.g.
+    ##  "text/html"), |data| is the response content, and |data_size| is the size
+    ##  of |data| in bytes. The contents of |data| will be copied. The connection
+    ##  will be closed automatically after the response is sent.
+    ##
+    sendHttp200Response* {.importc: "send_http200_response".}: proc (
+        self: ptr CefServerT; connectionId: cint; contentType: ptr CefStringT;
+        data: pointer; dataSize: csize_t) {.cdecl, raises: [].}
+    ##
+    ##  Send an HTTP 404 "Not Found" response to the connection identified by
+    ##  |connection_id|. The connection will be closed automatically after the
+    ##  response is sent.
+    ##
+    sendHttp404Response* {.importc: "send_http404_response".}: proc (
+        self: ptr CefServerT; connectionId: cint) {.cdecl, raises: [].}
+    ##
+    ##  Send an HTTP 500 "Internal Server Error" response to the connection
+    ##  identified by |connection_id|. |error_message| is the associated error
+    ##  message. The connection will be closed automatically after the response is
+    ##  sent.
+    ##
+    sendHttp500Response* {.importc: "send_http500_response".}: proc (
+        self: ptr CefServerT; connectionId: cint; errorMessage: ptr CefStringT) {.cdecl, raises: [].}
+    ##
+    ##  Send a custom HTTP response to the connection identified by
+    ##  |connection_id|. |response_code| is the HTTP response code sent in the
+    ##  status line (e.g. 200), |content_type| is the response content type sent
+    ##  as the "Content-Type" header (e.g. "text/html"), |content_length| is the
+    ##  expected content length, and |extra_headers| is the map of extra response
+    ##  headers. If |content_length| is >= 0 then the "Content-Length" header will
+    ##  be sent. If |content_length| is 0 then no content is expected and the
+    ##  connection will be closed automatically after the response is sent. If
+    ##  |content_length| is < 0 then no "Content-Length" header will be sent and
+    ##  the client will continue reading until the connection is closed. Use the
+    ##  SendRawData function to send the content, if applicable, and call
+    ##  CloseConnection after all content has been sent.
+    ##
+    sendHttpResponse* {.importc: "send_http_response".}: proc (self: ptr CefServerT;
+        connectionId: cint; responseCode: cint; contentType: ptr CefStringT;
+        contentLength: Int64T; extraHeaders: CefStringMultimapT) {.cdecl, raises: [].}
+    ##
+    ##  Send raw data directly to the connection identified by |connection_id|.
+    ##  |data| is the raw data and |data_size| is the size of |data| in bytes. The
+    ##  contents of |data| will be copied. No validation of |data| is performed
+    ##  internally so the client should be careful to send the amount indicated by
+    ##  the "Content-Length" header, if specified. See SendHttpResponse
+    ##  documentation for intended usage.
+    ##
+    sendRawData* {.importc: "send_raw_data".}: proc (self: ptr CefServerT;
+        connectionId: cint; data: pointer; dataSize: csize_t) {.cdecl, raises: [].}
+    ##
+    ##  Close the connection identified by |connection_id|. See SendHttpResponse
+    ##  documentation for intended usage.
+    ##
+    closeConnection* {.importc: "close_connection".}: proc (self: ptr CefServerT;
+        connectionId: cint) {.cdecl, raises: [].}
+    ##
+    ##  Send a WebSocket message to the connection identified by |connection_id|.
+    ##  |data| is the response content and |data_size| is the size of |data| in
+    ##  bytes. The contents of |data| will be copied. See
+    ##  cef_server_handler_t::OnWebSocketRequest documentation for intended usage.
+    ##
+    sendWebSocketMessage* {.importc: "send_web_socket_message".}: proc (
+        self: ptr CefServerT; connectionId: cint; data: pointer; dataSize: csize_t) {.
+        cdecl, raises: [].}
+  ##
+  ##  Create a new server that binds to |address| and |port|. |address| must be a
+  ##  valid IPv4 or IPv6 address (e.g. 127.0.0.1 or ::1) and |port| must be a port
+  ##  number outside of the reserved range (e.g. between 1025 and 65535 on most
+  ##  platforms). |backlog| is the maximum number of pending connections. A new
+  ##  thread will be created for each CreateServer call (the "dedicated server
+  ##  thread"). It is therefore recommended to use a different
+  ##  cef_server_handler_t instance for each CreateServer call to avoid thread
+  ##  safety issues in the cef_server_handler_t implementation. The
+  ##  cef_server_handler_t::OnServerCreated function will be called on the
+  ##  dedicated server thread to report success or failure. See
+  ##  cef_server_handler_t::OnServerCreated documentation for a description of
+  ##  server lifespan.
+  ##
+  CefServerHandlerT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Called when |server| is created. If the server was started successfully
+    ##  then cef_server_t::IsRunning will return true (1). The server will
+    ##  continue running until cef_server_t::Shutdown is called, after which time
+    ##  OnServerDestroyed will be called. If the server failed to start then
+    ##  OnServerDestroyed will be called immediately after this function returns.
+    ##
+    onServerCreated* {.importc: "on_server_created".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT) {.cdecl, raises: [].}
+    ##
+    ##  Called when |server| is destroyed. The server thread will be stopped after
+    ##  this function returns. The client should release any references to
+    ##  |server| when this function is called. See OnServerCreated documentation
+    ##  for a description of server lifespan.
+    ##
+    onServerDestroyed* {.importc: "on_server_destroyed".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT) {.cdecl, raises: [].}
+    ##
+    ##  Called when a client connects to |server|. |connection_id| uniquely
+    ##  identifies the connection. Each call to this function will have a matching
+    ##  call to OnClientDisconnected.
+    ##
+    onClientConnected* {.importc: "on_client_connected".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint) {.cdecl, raises: [].}
+    ##
+    ##  Called when a client disconnects from |server|. |connection_id| uniquely
+    ##  identifies the connection. The client should release any data associated
+    ##  with |connection_id| when this function is called and |connection_id|
+    ##  should no longer be passed to cef_server_t functions. Disconnects can
+    ##  originate from either the client or the server. For example, the server
+    ##  will disconnect automatically after a cef_server_t::SendHttpXXXResponse
+    ##  function is called.
+    ##
+    onClientDisconnected* {.importc: "on_client_disconnected".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint) {.cdecl, raises: [].}
+    ##
+    ##  Called when |server| receives an HTTP request. |connection_id| uniquely
+    ##  identifies the connection, |client_address| is the requesting IPv4 or IPv6
+    ##  client address including port number, and |request| contains the request
+    ##  contents (URL, function, headers and optional POST data). Call
+    ##  cef_server_t functions either synchronously or asynchronusly to send a
+    ##  response.
+    ##
+    onHttpRequest* {.importc: "on_http_request".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint;
+        clientAddress: ptr CefStringT; request: ptr CefRequestT) {.cdecl, raises: [].}
+    ##
+    ##  Called when |server| receives a WebSocket request. |connection_id|
+    ##  uniquely identifies the connection, |client_address| is the requesting
+    ##  IPv4 or IPv6 client address including port number, and |request| contains
+    ##  the request contents (URL, function, headers and optional POST data).
+    ##  Execute |callback| either synchronously or asynchronously to accept or
+    ##  decline the WebSocket connection. If the request is accepted then
+    ##  OnWebSocketConnected will be called after the WebSocket has connected and
+    ##  incoming messages will be delivered to the OnWebSocketMessage callback. If
+    ##  the request is declined then the client will be disconnected and
+    ##  OnClientDisconnected will be called. Call the
+    ##  cef_server_t::SendWebSocketMessage function after receiving the
+    ##  OnWebSocketConnected callback to respond with WebSocket messages.
+    ##
+    onWebSocketRequest* {.importc: "on_web_socket_request".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint;
+        clientAddress: ptr CefStringT; request: ptr CefRequestT;
+        callback: ptr CefCallbackT) {.cdecl, raises: [].}
+    ##
+    ##  Called after the client has accepted the WebSocket connection for |server|
+    ##  and |connection_id| via the OnWebSocketRequest callback. See
+    ##  OnWebSocketRequest documentation for intended usage.
+    ##
+    onWebSocketConnected* {.importc: "on_web_socket_connected".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint) {.cdecl, raises: [].}
+    ##
+    ##  Called when |server| receives an WebSocket message. |connection_id|
+    ##  uniquely identifies the connection, |data| is the message content and
+    ##  |data_size| is the size of |data| in bytes. Do not keep a reference to
+    ##  |data| outside of this function. See OnWebSocketRequest documentation for
+    ##  intended usage.
+    ##
+    onWebSocketMessage* {.importc: "on_web_socket_message".}: proc (
+        self: ptr CefServerHandlerT; server: ptr CefServerT; connectionId: cint;
+        data: pointer; dataSize: csize_t) {.cdecl, raises: [].}
+  CefTaskManagerT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Returns the number of tasks currently tracked by the task manager. Returns
+    ##  0 if the function was called from the incorrect thread.
+    ##
+    getTasksCount* {.importc: "get_tasks_count".}: proc (self: ptr CefTaskManagerT): csize_t {.
+        cdecl, raises: [].}
+    ##
+    ##  Gets the list of task IDs currently tracked by the task manager. Tasks
+    ##  that share the same process id will always be consecutive. The list will
+    ##  be sorted in a way that reflects the process tree: the browser process
+    ##  will be first, followed by the gpu process if it exists. Related processes
+    ##  (e.g., a subframe process and its parent) will be kept together if
+    ##  possible. Callers can expect this ordering to be stable when a process is
+    ##  added or removed. The task IDs are unique within the application lifespan.
+    ##  Returns false (0) if the function was called from the incorrect thread.
+    ##
+    getTaskIdsList* {.importc: "get_task_ids_list".}: proc (
+        self: ptr CefTaskManagerT; taskIdsCount: ptr csize_t; taskIds: ptr Int64T): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Gets information about the task with |task_id|. Returns true (1) if the
+    ##  information about the task was successfully retrieved and false (0) if the
+    ##  |task_id| is invalid or the function was called from the incorrect thread.
+    ##
+    getTaskInfo* {.importc: "get_task_info".}: proc (self: ptr CefTaskManagerT;
+        taskId: Int64T; info: ptr CefTaskInfoT): cint {.cdecl, raises: [].}
+    ##
+    ##  Attempts to terminate a task with |task_id|. Returns false (0) if the
+    ##  |task_id| is invalid, the call is made from an incorrect thread, or if the
+    ##  task cannot be terminated.
+    ##
+    killTask* {.importc: "kill_task".}: proc (self: ptr CefTaskManagerT; taskId: Int64T): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the task ID associated with the main task for |browser_id| (value
+    ##  from cef_browser_t::GetIdentifier). Returns -1 if |browser_id| is invalid,
+    ##  does not currently have an associated task, or the function was called
+    ##  from the incorrect thread.
+    ##
+    getTaskIdForBrowserId* {.importc: "get_task_id_for_browser_id".}: proc (
+        self: ptr CefTaskManagerT; browserId: cint): Int64T {.cdecl, raises: [].}
+  ##
+  ##  Returns the global task manager object. Returns nullptr if the function was
+  ##  called from the incorrect thread.
+  ##
+  CefEndTracingCallbackT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Called after all processes have sent their trace data. |tracing_file| is
+    ##  the path at which tracing data was written. The client is responsible for
+    ##  deleting |tracing_file|.
+    ##
+    onEndTracingComplete* {.importc: "on_end_tracing_complete".}: proc (
+        self: ptr CefEndTracingCallbackT; tracingFile: ptr CefStringT) {.cdecl, raises: [].}
+  ##
+  ##  Start tracing events on all processes. Tracing is initialized asynchronously
+  ##  and |callback| will be executed on the UI thread after initialization is
+  ##  complete.
+  ##
+  ##  If CefBeginTracing was called previously, or if a CefEndTracingAsync call is
+  ##  pending, CefBeginTracing will fail and return false (0).
+  ##
+  ##  |categories| is a comma-delimited list of category wildcards. A category can
+  ##  have an optional '-' prefix to make it an excluded category. Having both
+  ##  included and excluded categories in the same list is not supported.
+  ##
+  ##  Examples:
+  ##  - "test_MyTest*"
+  ##  - "test_MyTest*,test_OtherStuff"
+  ##  - "-excluded_category1,-excluded_category2"
+  ##
+  ##  This function must be called on the browser process UI thread.
+  ##
+  CefWaitableEventT* {.bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Put the event in the un-signaled state.
+    ##
+    reset* {.importc: "reset".}: proc (self: ptr CefWaitableEventT) {.cdecl, raises: [].}
+    ##
+    ##  Put the event in the signaled state. This causes any thread blocked on
+    ##  Wait to be woken up.
+    ##
+    signal* {.importc: "signal".}: proc (self: ptr CefWaitableEventT) {.cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the event is in the signaled state, else false (0). If
+    ##  the event was created with |automatic_reset| set to true (1) then calling
+    ##  this function will also cause a reset.
+    ##
+    isSignaled* {.importc: "is_signaled".}: proc (self: ptr CefWaitableEventT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Wait indefinitely for the event to be signaled. This function will not
+    ##  return until after the call to signal() has completed. This function
+    ##  cannot be called on the browser process UI or IO threads.
+    ##
+    wait* {.importc: "wait".}: proc (self: ptr CefWaitableEventT) {.cdecl, raises: [].}
+    ##
+    ##  Wait up to |max_ms| milliseconds for the event to be signaled. Returns
+    ##  true (1) if the event was signaled. A return value of false (0) does not
+    ##  necessarily mean that |max_ms| was exceeded. This function will not return
+    ##  until after the call to signal() has completed. This function cannot be
+    ##  called on the browser process UI or IO threads.
+    ##
+    timedWait* {.importc: "timed_wait".}: proc (self: ptr CefWaitableEventT;
+        maxMs: Int64T): cint {.cdecl, raises: [].}
+  ##
+  ##  Create a new waitable event. If |automatic_reset| is true (1) then the event
+  ##  state is automatically reset to un-signaled after a single waiting thread
+  ##  has been released; otherwise, the state remains signaled until reset() is
+  ##  called manually. If |initially_signaled| is true (1) then the event will
+  ##  start in the signaled state.
+  ##
+  CefXmlReaderT* {.
+                  bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Moves the cursor to the next node in the document. This function must be
+    ##  called at least once to set the current cursor position. Returns true (1)
+    ##  if the cursor position was set successfully.
+    ##
+    moveToNextNode* {.importc: "move_to_next_node".}: proc (self: ptr CefXmlReaderT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Close the document. This should be called directly to ensure that cleanup
+    ##  occurs on the correct thread.
+    ##
+    close* {.importc: "close".}: proc (self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if an error has been reported by the XML parser.
+    ##
+    hasError* {.importc: "has_error".}: proc (self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the error string.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getError* {.importc: "get_error".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the node type.
+    ##
+    getType* {.importc: "get_type".}: proc (self: ptr CefXmlReaderT): CefXmlNodeTypeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the node depth. Depth starts at 0 for the root node.
+    ##
+    getDepth* {.importc: "get_depth".}: proc (self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the local name. See http://www.w3.org/TR/REC-xml-names/#NT-
+    ##  LocalPart for additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getLocalName* {.importc: "get_local_name".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the namespace prefix. See http://www.w3.org/TR/REC-xml-names/ for
+    ##  additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getPrefix* {.importc: "get_prefix".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the qualified name, equal to (Prefix:)LocalName. See
+    ##  http://www.w3.org/TR/REC-xml-names/#ns-qualnames for additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getQualifiedName* {.importc: "get_qualified_name".}: proc (
+        self: ptr CefXmlReaderT): CefStringUserfreeT {.cdecl, raises: [].}
+    ##
+    ##  Returns the URI defining the namespace associated with the node. See
+    ##  http://www.w3.org/TR/REC-xml-names/ for additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getNamespaceUri* {.importc: "get_namespace_uri".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the base URI of the node. See http://www.w3.org/TR/xmlbase/ for
+    ##  additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getBaseUri* {.importc: "get_base_uri".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the xml:lang scope within which the node resides. See
+    ##  http://www.w3.org/TR/REC-xml/#sec-lang-tag for additional details.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getXmlLang* {.importc: "get_xml_lang".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the node represents an NULL element. "<a/>" is
+    ##  considered NULL but "<a></a>" is not.
+    ##
+    isEmptyElement* {.importc: "is_empty_element".}: proc (self: ptr CefXmlReaderT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the node has a text value.
+    ##
+    hasValue* {.importc: "has_value".}: proc (self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the text value.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getValue* {.importc: "get_value".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if the node has attributes.
+    ##
+    hasAttributes* {.importc: "has_attributes".}: proc (self: ptr CefXmlReaderT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the number of attributes.
+    ##
+    getAttributeCount* {.importc: "get_attribute_count".}: proc (
+        self: ptr CefXmlReaderT): csize_t {.cdecl, raises: [].}
+    ##
+    ##  Returns the value of the attribute at the specified 0-based index.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getAttributeByindex* {.importc: "get_attribute_byindex".}: proc (
+        self: ptr CefXmlReaderT; index: cint): CefStringUserfreeT {.cdecl, raises: [].}
+    ##
+    ##  Returns the value of the attribute with the specified qualified name.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getAttributeByqname* {.importc: "get_attribute_byqname".}: proc (
+        self: ptr CefXmlReaderT; qualifiedName: ptr CefStringT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the value of the attribute with the specified local name and
+    ##  namespace URI.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getAttributeBylname* {.importc: "get_attribute_bylname".}: proc (
+        self: ptr CefXmlReaderT; localName: ptr CefStringT;
+        namespaceURI: ptr CefStringT): CefStringUserfreeT {.cdecl, raises: [].}
+    ##
+    ##  Returns an XML representation of the current node's children.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getInnerXml* {.importc: "get_inner_xml".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns an XML representation of the current node including its children.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getOuterXml* {.importc: "get_outer_xml".}: proc (self: ptr CefXmlReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the line number for the current node.
+    ##
+    getLineNumber* {.importc: "get_line_number".}: proc (self: ptr CefXmlReaderT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the attribute at the specified 0-based index. Returns
+    ##  true (1) if the cursor position was set successfully.
+    ##
+    moveToAttributeByindex* {.importc: "move_to_attribute_byindex".}: proc (
+        self: ptr CefXmlReaderT; index: cint): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the attribute with the specified qualified name.
+    ##  Returns true (1) if the cursor position was set successfully.
+    ##
+    moveToAttributeByqname* {.importc: "move_to_attribute_byqname".}: proc (
+        self: ptr CefXmlReaderT; qualifiedName: ptr CefStringT): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the attribute with the specified local name and
+    ##  namespace URI. Returns true (1) if the cursor position was set
+    ##  successfully.
+    ##
+    moveToAttributeBylname* {.importc: "move_to_attribute_bylname".}: proc (
+        self: ptr CefXmlReaderT; localName: ptr CefStringT;
+        namespaceURI: ptr CefStringT): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the first attribute in the current element. Returns
+    ##  true (1) if the cursor position was set successfully.
+    ##
+    moveToFirstAttribute* {.importc: "move_to_first_attribute".}: proc (
+        self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the next attribute in the current element. Returns
+    ##  true (1) if the cursor position was set successfully.
+    ##
+    moveToNextAttribute* {.importc: "move_to_next_attribute".}: proc (
+        self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor back to the carrying element. Returns true (1) if the
+    ##  cursor position was set successfully.
+    ##
+    moveToCarryingElement* {.importc: "move_to_carrying_element".}: proc (
+        self: ptr CefXmlReaderT): cint {.cdecl, raises: [].}
+  ##
+  ##  Create a new cef_xml_reader_t object. The returned object's functions can
+  ##  only be called from the thread that created the object.
+  ##
+  CefZipReaderT* {.
+                  bycopy.} = object
+    ##
+    ##  Base structure.
+    ##
+    base* {.importc: "base".}: CefBaseRefCountedT
+    ##
+    ##  Moves the cursor to the first file in the archive. Returns true (1) if the
+    ##  cursor position was set successfully.
+    ##
+    moveToFirstFile* {.importc: "move_to_first_file".}: proc (
+        self: ptr CefZipReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the next file in the archive. Returns true (1) if the
+    ##  cursor position was set successfully.
+    ##
+    moveToNextFile* {.importc: "move_to_next_file".}: proc (self: ptr CefZipReaderT): cint {.
+        cdecl, raises: [].}
+    ##
+    ##  Moves the cursor to the specified file in the archive. If |caseSensitive|
+    ##  is true (1) then the search will be case sensitive. Returns true (1) if
+    ##  the cursor position was set successfully.
+    ##
+    moveToFile* {.importc: "move_to_file".}: proc (self: ptr CefZipReaderT;
+        fileName: ptr CefStringT; caseSensitive: cint): cint {.cdecl, raises: [].}
+    ##
+    ##  Closes the archive. This should be called directly to ensure that cleanup
+    ##  occurs on the correct thread.
+    ##
+    close* {.importc: "close".}: proc (self: ptr CefZipReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the name of the file.
+    ##
+    ##  The resulting string must be freed by calling cef_string_userfree_free().
+    getFileName* {.importc: "get_file_name".}: proc (self: ptr CefZipReaderT): CefStringUserfreeT {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the uncompressed size of the file.
+    ##
+    getFileSize* {.importc: "get_file_size".}: proc (self: ptr CefZipReaderT): Int64T {.
+        cdecl, raises: [].}
+    ##
+    ##  Returns the last modified timestamp for the file.
+    ##
+    getFileLastModified* {.importc: "get_file_last_modified".}: proc (
+        self: ptr CefZipReaderT): CefBasetimeT {.cdecl, raises: [].}
+    ##
+    ##  Opens the file for reading of uncompressed data. A read password may
+    ##  optionally be specified.
+    ##
+    openFile* {.importc: "open_file".}: proc (self: ptr CefZipReaderT;
+        password: ptr CefStringT): cint {.cdecl, raises: [].}
+    ##
+    ##  Closes the file.
+    ##
+    closeFile* {.importc: "close_file".}: proc (self: ptr CefZipReaderT): cint {.cdecl, raises: [].}
+    ##
+    ##  Read uncompressed file contents into the specified buffer. Returns < 0 if
+    ##  an error occurred, 0 if at the end of file, or the number of bytes read.
+    ##
+    readFile* {.importc: "read_file".}: proc (self: ptr CefZipReaderT; buffer: pointer;
+        bufferSize: csize_t): cint {.cdecl, raises: [].}
+    ##
+    ##  Returns the current offset in the uncompressed file contents.
+    ##
+    tell* {.importc: "tell".}: proc (self: ptr CefZipReaderT): Int64T {.cdecl, raises: [].}
+    ##
+    ##  Returns true (1) if at end of the file contents.
+    ##
+    eof* {.importc: "eof".}: proc (self: ptr CefZipReaderT): cint {.cdecl, raises: [].}
+  ##
+  ##  Create a new cef_zip_reader_t object. The returned object's functions can
+  ##  only be called from the thread that created the object.
+  ##
   CefAccessibilityHandlerT* {.bycopy.} = object
     ##
     ##  Base structure.
@@ -11817,6 +12559,745 @@ type
   ##
 
 const
+  CEF_COMPONENT_STATE_NEW* = CefComponentStateT(0)
+  CEF_COMPONENT_STATE_CHECKING* = CefComponentStateT(1)
+  CEF_COMPONENT_STATE_CAN_UPDATE* = CefComponentStateT(2)
+  CEF_COMPONENT_STATE_DOWNLOADING* = CefComponentStateT(3)
+  CEF_COMPONENT_STATE_DECOMPRESSING* = CefComponentStateT(4)
+  CEF_COMPONENT_STATE_PATCHING* = CefComponentStateT(5)
+  CEF_COMPONENT_STATE_UPDATING* = CefComponentStateT(6)
+  CEF_COMPONENT_STATE_UPDATED* = CefComponentStateT(7)
+  CEF_COMPONENT_STATE_UP_TO_DATE* = CefComponentStateT(8)
+  CEF_COMPONENT_STATE_UPDATE_ERROR* = CefComponentStateT(9)
+  CEF_COMPONENT_STATE_RUN* = CefComponentStateT(10)
+
+const
+  CEF_COMPONENT_UPDATE_PRIORITY_BACKGROUND* = CefComponentUpdatePriorityT(0)
+  CEF_COMPONENT_UPDATE_PRIORITY_FOREGROUND* = CefComponentUpdatePriorityT(1)
+
+const
+  CEF_COMPONENT_UPDATE_ERROR_NONE* = CefComponentUpdateErrorT(0)
+  CEF_COMPONENT_UPDATE_ERROR_UPDATE_IN_PROGRESS* = CefComponentUpdateErrorT(1)
+  CEF_COMPONENT_UPDATE_ERROR_UPDATE_CANCELED* = CefComponentUpdateErrorT(2)
+  CEF_COMPONENT_UPDATE_ERROR_RETRY_LATER* = CefComponentUpdateErrorT(3)
+  CEF_COMPONENT_UPDATE_ERROR_SERVICE_ERROR* = CefComponentUpdateErrorT(4)
+  CEF_COMPONENT_UPDATE_ERROR_UPDATE_CHECK_ERROR* = CefComponentUpdateErrorT(5)
+  CEF_COMPONENT_UPDATE_ERROR_CRX_NOT_FOUND* = CefComponentUpdateErrorT(6)
+  CEF_COMPONENT_UPDATE_ERROR_INVALID_ARGUMENT* = CefComponentUpdateErrorT(7)
+  CEF_COMPONENT_UPDATE_ERROR_BAD_CRX_DATA_CALLBACK* = CefComponentUpdateErrorT(8)
+  CEF_COMPONENT_UPDATE_ERROR_UPDATE_DISABLED* = CefComponentUpdateErrorT(9)
+
+const
+  CEF_WHEEL_PHASE_NONE* = CefWheelEventPhaseT(0)
+  CEF_WHEEL_PHASE_BEGAN* = CefWheelEventPhaseT(1  shl  0)
+  CEF_WHEEL_PHASE_STATIONARY* = CefWheelEventPhaseT(1  shl  1)
+  CEF_WHEEL_PHASE_CHANGED* = CefWheelEventPhaseT(1  shl  2)
+  CEF_WHEEL_PHASE_ENDED* = CefWheelEventPhaseT(1  shl  3)
+  CEF_WHEEL_PHASE_CANCELLED* = CefWheelEventPhaseT(1  shl  4)
+  CEF_WHEEL_PHASE_MAY_BEGIN* = CefWheelEventPhaseT(1  shl  5)
+  CEF_WHEEL_PHASE_BLOCKED* = CefWheelEventPhaseT(1  shl  6)
+
+const
+  CEF_GESTURE_SCROLL_PRECISE_PIXEL* = CefGestureScrollUnitsT(0)
+  CEF_GESTURE_SCROLL_PIXEL* = CefGestureScrollUnitsT(CEF_GESTURE_SCROLL_PRECISE_PIXEL.int + 1)
+  CEF_GESTURE_SCROLL_LINE* = CefGestureScrollUnitsT(CEF_GESTURE_SCROLL_PIXEL.int + 1)
+  CEF_GESTURE_SCROLL_PAGE* = CefGestureScrollUnitsT(CEF_GESTURE_SCROLL_LINE.int + 1)
+  CEF_GESTURE_SCROLL_DOCUMENT* = CefGestureScrollUnitsT(CEF_GESTURE_SCROLL_PAGE.int + 1)
+
+const
+  CEF_GESTURE_DEVICE_UNINITIALIZED* = CefGestureDeviceT(0)
+  CEF_GESTURE_DEVICE_TOUCHPAD* = CefGestureDeviceT(CEF_GESTURE_DEVICE_UNINITIALIZED.int + 1)
+  CEF_GESTURE_DEVICE_TOUCHSCREEN* = CefGestureDeviceT(CEF_GESTURE_DEVICE_TOUCHPAD.int + 1)
+  CEF_GESTURE_DEVICE_SYNTHETIC_AUTOSCROLL* = CefGestureDeviceT(CEF_GESTURE_DEVICE_TOUCHSCREEN.int + 1)
+  CEF_GESTURE_DEVICE_SCROLLBAR* = CefGestureDeviceT(CEF_GESTURE_DEVICE_SYNTHETIC_AUTOSCROLL.int + 1)
+
+const
+  CEF_GESTURE_EVENT_SCROLL_BEGIN* = CefGestureInputEventTypeT(0)
+  CEF_GESTURE_EVENT_SCROLL_END* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_SCROLL_BEGIN.int + 1)
+  CEF_GESTURE_EVENT_SCROLL_UPDATE* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_SCROLL_END.int + 1)
+  CEF_GESTURE_EVENT_FLING_START* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_SCROLL_UPDATE.int + 1)
+  CEF_GESTURE_EVENT_FLING_CANCEL* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_FLING_START.int + 1)
+  CEF_GESTURE_EVENT_PINCH_BEGIN* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_FLING_CANCEL.int + 1)
+  CEF_GESTURE_EVENT_PINCH_END* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_PINCH_BEGIN.int + 1)
+  CEF_GESTURE_EVENT_PINCH_UPDATE* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_PINCH_END.int + 1)
+  CEF_GESTURE_EVENT_BEGIN* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_PINCH_UPDATE.int + 1)
+  CEF_GESTURE_EVENT_TAP_DOWN* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_BEGIN.int + 1)
+  CEF_GESTURE_EVENT_SHOW_PRESS* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_TAP_DOWN.int + 1)
+  CEF_GESTURE_EVENT_TAP* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_SHOW_PRESS.int + 1)
+  CEF_GESTURE_EVENT_TAP_CANCEL* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_TAP.int + 1)
+  CEF_GESTURE_EVENT_SHORT_PRESS* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_TAP_CANCEL.int + 1)
+  CEF_GESTURE_EVENT_LONG_PRESS* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_SHORT_PRESS.int + 1)
+  CEF_GESTURE_EVENT_LONG_TAP* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_LONG_PRESS.int + 1)
+  CEF_GESTURE_EVENT_TWO_FINGER_TAP* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_LONG_TAP.int + 1)
+  CEF_GESTURE_EVENT_TAP_UNCONFIRMED* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_TWO_FINGER_TAP.int + 1)
+  CEF_GESTURE_EVENT_DOUBLE_TAP* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_TAP_UNCONFIRMED.int + 1)
+  CEF_GESTURE_EVENT_END* = CefGestureInputEventTypeT(CEF_GESTURE_EVENT_DOUBLE_TAP.int + 1)
+
+const
+  CEF_MOUSE_EVENT_DOWN* = CefMouseInputEventTypeT(0)
+  CEF_MOUSE_EVENT_UP* = CefMouseInputEventTypeT(CEF_MOUSE_EVENT_DOWN.int + 1)
+  CEF_MOUSE_EVENT_MOVE* = CefMouseInputEventTypeT(CEF_MOUSE_EVENT_UP.int + 1)
+  CEF_MOUSE_EVENT_ENTER* = CefMouseInputEventTypeT(CEF_MOUSE_EVENT_MOVE.int + 1)
+  CEF_MOUSE_EVENT_LEAVE* = CefMouseInputEventTypeT(CEF_MOUSE_EVENT_ENTER.int + 1)
+  CEF_MOUSE_EVENT_CONTEXT_MENU* = CefMouseInputEventTypeT(CEF_MOUSE_EVENT_LEAVE.int + 1)
+
+const
+  CEF_POINTER_TYPE_TOUCH* = CefPointerTypeT(0)
+  CEF_POINTER_TYPE_MOUSE* = CefPointerTypeT(CEF_POINTER_TYPE_TOUCH.int + 1)
+  CEF_POINTER_TYPE_PEN* = CefPointerTypeT(CEF_POINTER_TYPE_MOUSE.int + 1)
+  CEF_POINTER_TYPE_ERASER* = CefPointerTypeT(CEF_POINTER_TYPE_PEN.int + 1)
+  CEF_POINTER_TYPE_UNKNOWN* = CefPointerTypeT(CEF_POINTER_TYPE_ERASER.int + 1)
+
+const
+  CEF_MOUSE_BUTTON_NONE* = CefMouseButtonTypeT(-1)
+  CEF_MOUSE_BUTTON_LEFT* = CefMouseButtonTypeT(0)
+  CEF_MOUSE_BUTTON_MIDDLE* = CefMouseButtonTypeT(CEF_MOUSE_BUTTON_LEFT.int + 1)
+  CEF_MOUSE_BUTTON_RIGHT* = CefMouseButtonTypeT(CEF_MOUSE_BUTTON_MIDDLE.int + 1)
+  CEF_MOUSE_BUTTON_BACK* = CefMouseButtonTypeT(CEF_MOUSE_BUTTON_RIGHT.int + 1)
+  CEF_MOUSE_BUTTON_FORWARD* = CefMouseButtonTypeT(CEF_MOUSE_BUTTON_BACK.int + 1)
+  CEF_MOUSE_BUTTON_ERASER* = CefMouseButtonTypeT(CEF_MOUSE_BUTTON_FORWARD.int + 1)
+  MBT_LEFT* = CefMouseButtonTypeT(0)
+  MBT_MIDDLE* = CefMouseButtonTypeT(MBT_LEFT.int + 1)
+  MBT_RIGHT* = CefMouseButtonTypeT(MBT_MIDDLE.int + 1)
+
+const
+  CEF_KEY_EVENT_RAWKEYDOWN* = CefKeyEventTypeT(0)
+  CEF_KEY_EVENT_KEYDOWN* = CefKeyEventTypeT(1)
+  CEF_KEY_EVENT_KEYUP* = CefKeyEventTypeT(2)
+  CEF_KEY_EVENT_CHAR* = CefKeyEventTypeT(3)
+  KEYEVENT_RAWKEYDOWN* = CefKeyEventTypeT(0)
+  KEYEVENT_KEYDOWN* = CefKeyEventTypeT(KEYEVENT_RAWKEYDOWN.int + 1)
+  KEYEVENT_KEYUP* = CefKeyEventTypeT(KEYEVENT_KEYDOWN.int + 1)
+  KEYEVENT_CHAR* = CefKeyEventTypeT(KEYEVENT_KEYUP.int + 1)
+
+const
+  CEF_EVENTFLAG_NONE* = CefEventFlagsT(0)
+  CEF_EVENTFLAG_CAPS_LOCK_ON* = CefEventFlagsT(1  shl  0)
+  CEF_EVENTFLAG_SHIFT_DOWN* = CefEventFlagsT(1  shl  1)
+  CEF_EVENTFLAG_CONTROL_DOWN* = CefEventFlagsT(1  shl  2)
+  CEF_EVENTFLAG_ALT_DOWN* = CefEventFlagsT(1  shl  3)
+  CEF_EVENTFLAG_LEFT_MOUSE_BUTTON* = CefEventFlagsT(1  shl  4)
+  CEF_EVENTFLAG_MIDDLE_MOUSE_BUTTON* = CefEventFlagsT(1  shl  5)
+  CEF_EVENTFLAG_RIGHT_MOUSE_BUTTON* = CefEventFlagsT(1  shl  6)
+  CEF_EVENTFLAG_COMMAND_DOWN* = CefEventFlagsT(1  shl  7)
+  CEF_EVENTFLAG_NUM_LOCK_ON* = CefEventFlagsT(1  shl  8)
+  CEF_EVENTFLAG_IS_KEY_PAD* = CefEventFlagsT(1  shl  9)
+  CEF_EVENTFLAG_IS_LEFT* = CefEventFlagsT(1  shl  10)
+  CEF_EVENTFLAG_IS_RIGHT* = CefEventFlagsT(1  shl  11)
+  CEF_EVENTFLAG_ALTGR_DOWN* = CefEventFlagsT(1  shl  12)
+  CEF_EVENTFLAG_IS_REPEAT* = CefEventFlagsT(1  shl  13)
+  CEF_EVENTFLAG_PRECISION_SCROLLING_DELTA* = CefEventFlagsT(1  shl  14)
+  CEF_EVENTFLAG_SCROLL_BY_PAGE* = CefEventFlagsT(1  shl  15)
+  CEF_EVENTFLAG_BACK_MOUSE_BUTTON* = CefEventFlagsT(1  shl  16)
+  CEF_EVENTFLAG_FORWARD_MOUSE_BUTTON* = CefEventFlagsT(1  shl  17)
+  CEF_EVENTFLAG_TOUCH_ACCESSIBILITY* = CefEventFlagsT(1  shl  18)
+  CEF_EVENTFLAG_FROM_TOUCH* = CefEventFlagsT(1  shl  19)
+  CEF_EVENTFLAG_RELATIVE_MOTION* = CefEventFlagsT(1  shl  20)
+  CEF_EVENTFLAG_FN_DOWN* = CefEventFlagsT(1  shl  21)
+  CEF_EVENTFLAG_SYMBOL_DOWN* = CefEventFlagsT(1  shl  22)
+  CEF_EVENTFLAG_SCROLL_LOCK_ON* = CefEventFlagsT(1  shl  23)
+  EVENTFLAG_NONE* = CefEventFlagsT(0)
+  EVENTFLAG_CAPS_LOCK_ON* = CefEventFlagsT(1  shl  0)
+  EVENTFLAG_SHIFT_DOWN* = CefEventFlagsT(1  shl  1)
+  EVENTFLAG_CONTROL_DOWN* = CefEventFlagsT(1  shl  2)
+  EVENTFLAG_ALT_DOWN* = CefEventFlagsT(1  shl  3)
+  EVENTFLAG_LEFT_MOUSE_BUTTON* = CefEventFlagsT(1  shl  4)
+  EVENTFLAG_MIDDLE_MOUSE_BUTTON* = CefEventFlagsT(1  shl  5)
+  EVENTFLAG_RIGHT_MOUSE_BUTTON* = CefEventFlagsT(1  shl  6)
+  EVENTFLAG_COMMAND_DOWN* = CefEventFlagsT(1  shl  7)
+  EVENTFLAG_NUM_LOCK_ON* = CefEventFlagsT(1  shl  8)
+  EVENTFLAG_IS_KEY_PAD* = CefEventFlagsT(1  shl  9)
+  EVENTFLAG_IS_LEFT* = CefEventFlagsT(1  shl  10)
+  EVENTFLAG_IS_RIGHT* = CefEventFlagsT(1  shl  11)
+  EVENTFLAG_ALTGR_DOWN* = CefEventFlagsT(1  shl  12)
+  EVENTFLAG_IS_REPEAT* = CefEventFlagsT(1  shl  13)
+  EVENTFLAG_PRECISION_SCROLLING_DELTA* = CefEventFlagsT(1  shl  14)
+  EVENTFLAG_SCROLL_BY_PAGE* = CefEventFlagsT(1  shl  15)
+
+const
+  CEF_CONTENT_SETTING_VALUE_DEFAULT* = CefContentSettingValuesT(0)
+  CEF_CONTENT_SETTING_VALUE_ALLOW* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_DEFAULT.int + 1)
+  CEF_CONTENT_SETTING_VALUE_BLOCK* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_ALLOW.int + 1)
+  CEF_CONTENT_SETTING_VALUE_ASK* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_BLOCK.int + 1)
+  CEF_CONTENT_SETTING_VALUE_SESSION_ONLY* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_ASK.int + 1)
+  CEF_CONTENT_SETTING_VALUE_DETECT_IMPORTANT_CONTENT_DEPRECATED* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_SESSION_ONLY.int + 1)
+  CEF_CONTENT_SETTING_VALUE_NUM_VALUES* = CefContentSettingValuesT(CEF_CONTENT_SETTING_VALUE_DETECT_IMPORTANT_CONTENT_DEPRECATED.int + 1)
+
+const
+  CEF_CONTENT_SETTING_TYPE_COOKIES* = CefContentSettingTypesT(0)
+  CEF_CONTENT_SETTING_TYPE_IMAGES* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_COOKIES.int + 1)
+  CEF_CONTENT_SETTING_TYPE_JAVASCRIPT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_IMAGES.int + 1)
+  CEF_CONTENT_SETTING_TYPE_POPUPS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_JAVASCRIPT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_GEOLOCATION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_POPUPS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_GEOLOCATION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTO_SELECT_CERTIFICATE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_NOTIFICATIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MIXEDSCRIPT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTO_SELECT_CERTIFICATE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_MIC* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MIXEDSCRIPT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_CAMERA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_MIC.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PROTOCOL_HANDLERS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MEDIASTREAM_CAMERA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DEPRECATED_PPAPI_BROKER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PROTOCOL_HANDLERS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DEPRECATED_PPAPI_BROKER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MIDI_SYSEX* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTOMATIC_DOWNLOADS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SSL_CERT_DECISIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MIDI_SYSEX.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PROTECTED_MEDIA_IDENTIFIER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SSL_CERT_DECISIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_APP_BANNER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PROTECTED_MEDIA_IDENTIFIER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SITE_ENGAGEMENT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_APP_BANNER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PERSISTENT_STORAGE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SITE_ENGAGEMENT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_USB_CHOOSER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PERSISTENT_STORAGE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_BLUETOOTH_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_USB_CHOOSER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_BACKGROUND_SYNC* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_BLUETOOTH_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTOPLAY* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_BACKGROUND_SYNC.int + 1)
+  CEF_CONTENT_SETTING_TYPE_IMPORTANT_SITE_INFO* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTOPLAY.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOBLOCKER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_IMPORTANT_SITE_INFO.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ADS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOBLOCKER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ADS_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ADS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MIDI* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ADS_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PASSWORD_PROTECTION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MIDI.int + 1)
+  CEF_CONTENT_SETTING_TYPE_MEDIA_ENGAGEMENT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PASSWORD_PROTECTION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SOUND* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_MEDIA_ENGAGEMENT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CLIENT_HINTS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SOUND.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SENSORS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CLIENT_HINTS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DEPRECATED_ACCESSIBILITY_EVENTS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SENSORS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PAYMENT_HANDLER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DEPRECATED_ACCESSIBILITY_EVENTS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_USB_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PAYMENT_HANDLER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_BACKGROUND_FETCH* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_USB_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_INTENT_PICKER_DISPLAY* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_BACKGROUND_FETCH.int + 1)
+  CEF_CONTENT_SETTING_TYPE_IDLE_DETECTION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_INTENT_PICKER_DISPLAY.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SERIAL_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_IDLE_DETECTION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SERIAL_CHOOSER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SERIAL_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PERIODIC_BACKGROUND_SYNC* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SERIAL_CHOOSER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_BLUETOOTH_SCANNING* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PERIODIC_BACKGROUND_SYNC.int + 1)
+  CEF_CONTENT_SETTING_TYPE_HID_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_BLUETOOTH_SCANNING.int + 1)
+  CEF_CONTENT_SETTING_TYPE_HID_CHOOSER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_HID_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_WAKE_LOCK_SCREEN* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_HID_CHOOSER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_WAKE_LOCK_SYSTEM* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_WAKE_LOCK_SCREEN.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LEGACY_COOKIE_ACCESS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_WAKE_LOCK_SYSTEM.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_WRITE_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LEGACY_COOKIE_ACCESS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_NFC* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_WRITE_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_BLUETOOTH_CHOOSER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_NFC.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_BLUETOOTH_CHOOSER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CLIPBOARD_SANITIZED_WRITE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CLIPBOARD_READ_WRITE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SAFE_BROWSING_URL_CHECK_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CLIPBOARD_SANITIZED_WRITE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_VR* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SAFE_BROWSING_URL_CHECK_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AR* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_VR.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_READ_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AR.int + 1)
+  CEF_CONTENT_SETTING_TYPE_STORAGE_ACCESS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_READ_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CAMERA_PAN_TILT_ZOOM* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_STORAGE_ACCESS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_WINDOW_MANAGEMENT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CAMERA_PAN_TILT_ZOOM.int + 1)
+  CEF_CONTENT_SETTING_TYPE_INSECURE_PRIVATE_NETWORK_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_WINDOW_MANAGEMENT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LOCAL_FONTS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_INSECURE_PRIVATE_NETWORK_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOREVOCATION_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LOCAL_FONTS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_LAST_PICKED_DIRECTORY* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PERMISSION_AUTOREVOCATION_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DISPLAY_CAPTURE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_LAST_PICKED_DIRECTORY.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_CHOOSER_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DISPLAY_CAPTURE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_SHARING* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_CHOOSER_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_JAVASCRIPT_JIT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_SHARING.int + 1)
+  CEF_CONTENT_SETTING_TYPE_HTTP_ALLOWED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_JAVASCRIPT_JIT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FORMFILL_METADATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_HTTP_ALLOWED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DEPRECATED_FEDERATED_IDENTITY_ACTIVE_SESSION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FORMFILL_METADATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTO_DARK_WEB_CONTENT* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DEPRECATED_FEDERATED_IDENTITY_ACTIVE_SESSION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_REQUEST_DESKTOP_SITE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTO_DARK_WEB_CONTENT.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_REQUEST_DESKTOP_SITE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_NOTIFICATION_INTERACTIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_API.int + 1)
+  CEF_CONTENT_SETTING_TYPE_REDUCED_ACCEPT_LANGUAGE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_NOTIFICATION_INTERACTIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_NOTIFICATION_PERMISSION_REVIEW* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_REDUCED_ACCEPT_LANGUAGE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PRIVATE_NETWORK_GUARD_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_NOTIFICATION_PERMISSION_REVIEW.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PRIVATE_NETWORK_CHOOSER_DATA_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PRIVATE_NETWORK_GUARD_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_IDENTITY_PROVIDER_SIGNIN_STATUS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PRIVATE_NETWORK_CHOOSER_DATA_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_REVOKED_UNUSED_SITE_PERMISSIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_IDENTITY_PROVIDER_SIGNIN_STATUS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_STORAGE_ACCESS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_REVOKED_UNUSED_SITE_PERMISSIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_AUTO_REAUTHN_PERMISSION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_STORAGE_ACCESS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_IDENTITY_PROVIDER_REGISTRATION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_AUTO_REAUTHN_PERMISSION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ANTI_ABUSE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FEDERATED_IDENTITY_IDENTITY_PROVIDER_REGISTRATION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_THIRD_PARTY_STORAGE_PARTITIONING_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ANTI_ABUSE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_HTTPS_ENFORCED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_THIRD_PARTY_STORAGE_PARTITIONING_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ALL_SCREEN_CAPTURE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_HTTPS_ENFORCED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_COOKIE_CONTROLS_METADATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ALL_SCREEN_CAPTURE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TPCD_HEURISTICS_GRANTS_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_COOKIE_CONTROLS_METADATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TPCD_METADATA_GRANTS_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TPCD_HEURISTICS_GRANTS_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TPCD_TRIAL_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TPCD_METADATA_GRANTS_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_TPCD_TRIAL_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TPCD_TRIAL_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_TPCD_ORIGIN_TRIAL_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_TPCD_TRIAL_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTO_PICTURE_IN_PICTURE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TOP_LEVEL_TPCD_ORIGIN_TRIAL_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_EXTENDED_PERMISSION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTO_PICTURE_IN_PICTURE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_RESTORE_PERMISSION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_EXTENDED_PERMISSION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CAPTURED_SURFACE_CONTROL* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_FILE_SYSTEM_ACCESS_RESTORE_PERMISSION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SMART_CARD_GUARD* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CAPTURED_SURFACE_CONTROL.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SMART_CARD_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SMART_CARD_GUARD.int + 1)
+  CEF_CONTENT_SETTING_TYPE_WEB_PRINTING* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SMART_CARD_DATA.int + 1)
+  CEF_CONTENT_SETTING_TYPE_AUTOMATIC_FULLSCREEN* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_WEB_PRINTING.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SUB_APP_INSTALLATION_PROMPTS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_AUTOMATIC_FULLSCREEN.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SPEAKER_SELECTION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SUB_APP_INSTALLATION_PROMPTS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DIRECT_SOCKETS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SPEAKER_SELECTION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_KEYBOARD_LOCK* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DIRECT_SOCKETS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_POINTER_LOCK* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_KEYBOARD_LOCK.int + 1)
+  CEF_CONTENT_SETTING_TYPE_REVOKED_ABUSIVE_NOTIFICATION_PERMISSIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_POINTER_LOCK.int + 1)
+  CEF_CONTENT_SETTING_TYPE_TRACKING_PROTECTION_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_REVOKED_ABUSIVE_NOTIFICATION_PERMISSIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DISPLAY_MEDIA_SYSTEM_AUDIO* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_TRACKING_PROTECTION_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_JAVASCRIPT_OPTIMIZER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DISPLAY_MEDIA_SYSTEM_AUDIO.int + 1)
+  CEF_CONTENT_SETTING_TYPE_STORAGE_ACCESS_HEADER_ORIGIN_TRIAL_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_JAVASCRIPT_OPTIMIZER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_HAND_TRACKING* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_STORAGE_ACCESS_HEADER_ORIGIN_TRIAL_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_WEB_APP_INSTALLATION* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_HAND_TRACKING.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DIRECT_SOCKETS_PRIVATE_NETWORK_ACCESS_DEPRECATED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_WEB_APP_INSTALLATION.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LEGACY_COOKIE_SCOPE* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DIRECT_SOCKETS_PRIVATE_NETWORK_ACCESS_DEPRECATED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ARE_SUSPICIOUS_NOTIFICATIONS_ALLOWLISTED_BY_USER* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LEGACY_COOKIE_SCOPE.int + 1)
+  CEF_CONTENT_SETTING_TYPE_CONTROLLED_FRAME* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ARE_SUSPICIOUS_NOTIFICATIONS_ALLOWLISTED_BY_USER.int + 1)
+  CEF_CONTENT_SETTING_TYPE_REVOKED_DISRUPTIVE_NOTIFICATION_PERMISSIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_CONTROLLED_FRAME.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK_ACCESS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_REVOKED_DISRUPTIVE_NOTIFICATION_PERMISSIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_ON_DEVICE_SPEECH_RECOGNITION_LANGUAGES_DOWNLOADED* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK_ACCESS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_INITIALIZED_TRANSLATIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_ON_DEVICE_SPEECH_RECOGNITION_LANGUAGES_DOWNLOADED.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_NOTIFICATION_IDS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_INITIALIZED_TRANSLATIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_GEOLOCATION_WITH_OPTIONS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_NOTIFICATION_IDS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_DEVICE_ATTRIBUTES* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_GEOLOCATION_WITH_OPTIONS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_PERMISSION_ACTIONS_HISTORY* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_DEVICE_ATTRIBUTES.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_NOTIFICATION_SHOW_ORIGINAL* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_PERMISSION_ACTIONS_HISTORY.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_NOTIFICATION_SHOW_ORIGINAL.int + 1)
+  CEF_CONTENT_SETTING_TYPE_LOOPBACK_NETWORK* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LOCAL_NETWORK.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SUB_APPS_WITHOUT_PROMPTS* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_LOOPBACK_NETWORK.int + 1)
+  CEF_CONTENT_SETTING_TYPE_INLINE_CUE_MENU* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SUB_APPS_WITHOUT_PROMPTS.int + 1)
+  CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_SITE_WARNING_DATA* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_INLINE_CUE_MENU.int + 1)
+  CEF_CONTENT_SETTING_TYPE_NUM_VALUES* = CefContentSettingTypesT(CEF_CONTENT_SETTING_TYPE_SUSPICIOUS_SITE_WARNING_DATA.int + 1)
+
+const
+  CEF_PERMISSION_TYPE_NONE* = CefPermissionRequestTypesT(0)
+  CEF_PERMISSION_TYPE_AR_SESSION* = CefPermissionRequestTypesT(1  shl  0)
+  CEF_PERMISSION_TYPE_CAMERA_PAN_TILT_ZOOM* = CefPermissionRequestTypesT(1  shl  1)
+  CEF_PERMISSION_TYPE_CAMERA_STREAM* = CefPermissionRequestTypesT(1  shl  2)
+  CEF_PERMISSION_TYPE_CAPTURED_SURFACE_CONTROL* = CefPermissionRequestTypesT(1  shl  3)
+  CEF_PERMISSION_TYPE_CLIPBOARD* = CefPermissionRequestTypesT(1  shl  4)
+  CEF_PERMISSION_TYPE_TOP_LEVEL_STORAGE_ACCESS* = CefPermissionRequestTypesT(1  shl  5)
+  CEF_PERMISSION_TYPE_DISK_QUOTA* = CefPermissionRequestTypesT(1  shl  6)
+  CEF_PERMISSION_TYPE_LOCAL_FONTS* = CefPermissionRequestTypesT(1  shl  7)
+  CEF_PERMISSION_TYPE_GEOLOCATION* = CefPermissionRequestTypesT(1  shl  8)
+  CEF_PERMISSION_TYPE_HAND_TRACKING* = CefPermissionRequestTypesT(1  shl  9)
+  CEF_PERMISSION_TYPE_IDENTITY_PROVIDER* = CefPermissionRequestTypesT(1  shl  10)
+  CEF_PERMISSION_TYPE_IDLE_DETECTION* = CefPermissionRequestTypesT(1  shl  11)
+  CEF_PERMISSION_TYPE_MIC_STREAM* = CefPermissionRequestTypesT(1  shl  12)
+  CEF_PERMISSION_TYPE_MIDI_SYSEX* = CefPermissionRequestTypesT(1  shl  13)
+  CEF_PERMISSION_TYPE_MULTIPLE_DOWNLOADS* = CefPermissionRequestTypesT(1  shl  14)
+  CEF_PERMISSION_TYPE_NOTIFICATIONS* = CefPermissionRequestTypesT(1  shl  15)
+  CEF_PERMISSION_TYPE_KEYBOARD_LOCK* = CefPermissionRequestTypesT(1  shl  16)
+  CEF_PERMISSION_TYPE_POINTER_LOCK* = CefPermissionRequestTypesT(1  shl  17)
+  CEF_PERMISSION_TYPE_PROTECTED_MEDIA_IDENTIFIER* = CefPermissionRequestTypesT(1  shl  18)
+  CEF_PERMISSION_TYPE_REGISTER_PROTOCOL_HANDLER* = CefPermissionRequestTypesT(1  shl  19)
+  CEF_PERMISSION_TYPE_STORAGE_ACCESS* = CefPermissionRequestTypesT(1  shl  20)
+  CEF_PERMISSION_TYPE_VR_SESSION* = CefPermissionRequestTypesT(1  shl  21)
+  CEF_PERMISSION_TYPE_WEB_APP_INSTALLATION* = CefPermissionRequestTypesT(1  shl  22)
+  CEF_PERMISSION_TYPE_WINDOW_MANAGEMENT* = CefPermissionRequestTypesT(1  shl  23)
+  CEF_PERMISSION_TYPE_FILE_SYSTEM_ACCESS* = CefPermissionRequestTypesT(1  shl  24)
+  CEF_PERMISSION_TYPE_LOCAL_NETWORK_ACCESS_DEPRECATED* = CefPermissionRequestTypesT(1  shl  25)
+  CEF_PERMISSION_TYPE_LOCAL_NETWORK* = CefPermissionRequestTypesT(1  shl  26)
+  CEF_PERMISSION_TYPE_LOOPBACK_NETWORK* = CefPermissionRequestTypesT(1  shl  27)
+  CEF_PERMISSION_TYPE_SENSORS* = CefPermissionRequestTypesT(1  shl  28)
+  CEF_PERMISSION_TYPE_AMBIENT_LOGIN* = CefPermissionRequestTypesT(1  shl  29)
+
+const
+  CEF_TASK_TYPE_UNKNOWN* = CefTaskTypeT(0)
+  CEF_TASK_TYPE_BROWSER* = CefTaskTypeT(CEF_TASK_TYPE_UNKNOWN.int + 1)
+  CEF_TASK_TYPE_GPU* = CefTaskTypeT(CEF_TASK_TYPE_BROWSER.int + 1)
+  CEF_TASK_TYPE_ZYGOTE* = CefTaskTypeT(CEF_TASK_TYPE_GPU.int + 1)
+  CEF_TASK_TYPE_UTILITY* = CefTaskTypeT(CEF_TASK_TYPE_ZYGOTE.int + 1)
+  CEF_TASK_TYPE_RENDERER* = CefTaskTypeT(CEF_TASK_TYPE_UTILITY.int + 1)
+  CEF_TASK_TYPE_EXTENSION* = CefTaskTypeT(CEF_TASK_TYPE_RENDERER.int + 1)
+  CEF_TASK_TYPE_GUEST* = CefTaskTypeT(CEF_TASK_TYPE_EXTENSION.int + 1)
+  CEF_TASK_TYPE_PLUGIN_DEPRECATED* = CefTaskTypeT(CEF_TASK_TYPE_GUEST.int + 1)
+  CEF_TASK_TYPE_SANDBOX_HELPER* = CefTaskTypeT(CEF_TASK_TYPE_PLUGIN_DEPRECATED.int + 1)
+  CEF_TASK_TYPE_DEDICATED_WORKER* = CefTaskTypeT(CEF_TASK_TYPE_SANDBOX_HELPER.int + 1)
+  CEF_TASK_TYPE_SHARED_WORKER* = CefTaskTypeT(CEF_TASK_TYPE_DEDICATED_WORKER.int + 1)
+  CEF_TASK_TYPE_SERVICE_WORKER* = CefTaskTypeT(CEF_TASK_TYPE_SHARED_WORKER.int + 1)
+  CEF_TASK_TYPE_NUM_VALUES* = CefTaskTypeT(CEF_TASK_TYPE_SERVICE_WORKER.int + 1)
+
+const
+  CEF_CTBT_CAST_DEPRECATED* = CefChromeToolbarButtonTypeT(0)
+  CEF_CTBT_DOWNLOAD_DEPRECATED* = CefChromeToolbarButtonTypeT(CEF_CTBT_CAST_DEPRECATED.int + 1)
+  CEF_CTBT_SEND_TAB_TO_SELF_DEPRECATED* = CefChromeToolbarButtonTypeT(CEF_CTBT_DOWNLOAD_DEPRECATED.int + 1)
+  CEF_CTBT_SIDE_PANEL_DEPRECATED* = CefChromeToolbarButtonTypeT(CEF_CTBT_SEND_TAB_TO_SELF_DEPRECATED.int + 1)
+  CEF_CTBT_MEDIA* = CefChromeToolbarButtonTypeT(CEF_CTBT_SIDE_PANEL_DEPRECATED.int + 1)
+  CEF_CTBT_TAB_SEARCH_DEPRECATED* = CefChromeToolbarButtonTypeT(CEF_CTBT_MEDIA.int + 1)
+  CEF_CTBT_BATTERY_SAVER* = CefChromeToolbarButtonTypeT(CEF_CTBT_TAB_SEARCH_DEPRECATED.int + 1)
+  CEF_CTBT_AVATAR* = CefChromeToolbarButtonTypeT(CEF_CTBT_BATTERY_SAVER.int + 1)
+  CEF_CTBT_NUM_VALUES* = CefChromeToolbarButtonTypeT(CEF_CTBT_AVATAR.int + 1)
+
+const
+  CEF_CPAIT_BOOKMARK_STAR* = CefChromePageActionIconTypeT(0)
+  CEF_CPAIT_CLICK_TO_CALL* = CefChromePageActionIconTypeT(CEF_CPAIT_BOOKMARK_STAR.int + 1)
+  CEF_CPAIT_COOKIE_CONTROLS* = CefChromePageActionIconTypeT(CEF_CPAIT_CLICK_TO_CALL.int + 1)
+  CEF_CPAIT_FILE_SYSTEM_ACCESS* = CefChromePageActionIconTypeT(CEF_CPAIT_COOKIE_CONTROLS.int + 1)
+  CEF_CPAIT_FIND* = CefChromePageActionIconTypeT(CEF_CPAIT_FILE_SYSTEM_ACCESS.int + 1)
+  CEF_CPAIT_MEMORY_SAVER* = CefChromePageActionIconTypeT(CEF_CPAIT_FIND.int + 1)
+  CEF_CPAIT_INTENT_PICKER* = CefChromePageActionIconTypeT(CEF_CPAIT_MEMORY_SAVER.int + 1)
+  CEF_CPAIT_LOCAL_CARD_MIGRATION* = CefChromePageActionIconTypeT(CEF_CPAIT_INTENT_PICKER.int + 1)
+  CEF_CPAIT_MANAGE_PASSWORDS* = CefChromePageActionIconTypeT(CEF_CPAIT_LOCAL_CARD_MIGRATION.int + 1)
+  CEF_CPAIT_PAYMENTS_OFFER_NOTIFICATION* = CefChromePageActionIconTypeT(CEF_CPAIT_MANAGE_PASSWORDS.int + 1)
+  CEF_CPAIT_PRICE_TRACKING* = CefChromePageActionIconTypeT(CEF_CPAIT_PAYMENTS_OFFER_NOTIFICATION.int + 1)
+  CEF_CPAIT_PWA_INSTALL* = CefChromePageActionIconTypeT(CEF_CPAIT_PRICE_TRACKING.int + 1)
+  CEF_CPAIT_QR_CODE_GENERATOR_DEPRECATED* = CefChromePageActionIconTypeT(CEF_CPAIT_PWA_INSTALL.int + 1)
+  CEF_CPAIT_READER_MODE_DEPRECATED* = CefChromePageActionIconTypeT(CEF_CPAIT_QR_CODE_GENERATOR_DEPRECATED.int + 1)
+  CEF_CPAIT_SAVE_AUTOFILL_ADDRESS* = CefChromePageActionIconTypeT(CEF_CPAIT_READER_MODE_DEPRECATED.int + 1)
+  CEF_CPAIT_SAVE_CARD* = CefChromePageActionIconTypeT(CEF_CPAIT_SAVE_AUTOFILL_ADDRESS.int + 1)
+  CEF_CPAIT_SEND_TAB_TO_SELF_DEPRECATED* = CefChromePageActionIconTypeT(CEF_CPAIT_SAVE_CARD.int + 1)
+  CEF_CPAIT_SHARING_HUB* = CefChromePageActionIconTypeT(CEF_CPAIT_SEND_TAB_TO_SELF_DEPRECATED.int + 1)
+  CEF_CPAIT_SIDE_SEARCH_DEPRECATED* = CefChromePageActionIconTypeT(CEF_CPAIT_SHARING_HUB.int + 1)
+  CEF_CPAIT_SMS_REMOTE_FETCHER* = CefChromePageActionIconTypeT(CEF_CPAIT_SIDE_SEARCH_DEPRECATED.int + 1)
+  CEF_CPAIT_TRANSLATE* = CefChromePageActionIconTypeT(CEF_CPAIT_SMS_REMOTE_FETCHER.int + 1)
+  CEF_CPAIT_VIRTUAL_CARD_ENROLL* = CefChromePageActionIconTypeT(CEF_CPAIT_TRANSLATE.int + 1)
+  CEF_CPAIT_VIRTUAL_CARD_INFORMATION* = CefChromePageActionIconTypeT(CEF_CPAIT_VIRTUAL_CARD_ENROLL.int + 1)
+  CEF_CPAIT_ZOOM* = CefChromePageActionIconTypeT(CEF_CPAIT_VIRTUAL_CARD_INFORMATION.int + 1)
+  CEF_CPAIT_SAVE_IBAN* = CefChromePageActionIconTypeT(CEF_CPAIT_ZOOM.int + 1)
+  CEF_CPAIT_MANDATORY_REAUTH* = CefChromePageActionIconTypeT(CEF_CPAIT_SAVE_IBAN.int + 1)
+  CEF_CPAIT_PRICE_INSIGHTS* = CefChromePageActionIconTypeT(CEF_CPAIT_MANDATORY_REAUTH.int + 1)
+  CEF_CPAIT_READ_ANYTHING_DEPRECATED* = CefChromePageActionIconTypeT(CEF_CPAIT_PRICE_INSIGHTS.int + 1)
+  CEF_CPAIT_PRODUCT_SPECIFICATIONS* = CefChromePageActionIconTypeT(CEF_CPAIT_READ_ANYTHING_DEPRECATED.int + 1)
+  CEF_CPAIT_LENS_OVERLAY* = CefChromePageActionIconTypeT(CEF_CPAIT_PRODUCT_SPECIFICATIONS.int + 1)
+  CEF_CPAIT_DISCOUNTS* = CefChromePageActionIconTypeT(CEF_CPAIT_LENS_OVERLAY.int + 1)
+  CEF_CPAIT_OPTIMIZATION_GUIDE* = CefChromePageActionIconTypeT(CEF_CPAIT_DISCOUNTS.int + 1)
+  CEF_CPAIT_COLLABORATION_MESSAGING* = CefChromePageActionIconTypeT(CEF_CPAIT_OPTIMIZATION_GUIDE.int + 1)
+  CEF_CPAIT_CHANGE_PASSWORD* = CefChromePageActionIconTypeT(CEF_CPAIT_COLLABORATION_MESSAGING.int + 1)
+  CEF_CPAIT_LENS_OVERLAY_HOMEWORK* = CefChromePageActionIconTypeT(CEF_CPAIT_CHANGE_PASSWORD.int + 1)
+  CEF_CPAIT_AI_MODE* = CefChromePageActionIconTypeT(CEF_CPAIT_LENS_OVERLAY_HOMEWORK.int + 1)
+  CEF_CPAIT_READING_MODE* = CefChromePageActionIconTypeT(CEF_CPAIT_AI_MODE.int + 1)
+  CEF_CPAIT_CONTEXTUAL_SIDE_PANEL* = CefChromePageActionIconTypeT(CEF_CPAIT_READING_MODE.int + 1)
+  CEF_CPAIT_JS_OPTIMIZATIONS* = CefChromePageActionIconTypeT(CEF_CPAIT_CONTEXTUAL_SIDE_PANEL.int + 1)
+  CEF_CPAIT_RECORD_REPLAY* = CefChromePageActionIconTypeT(CEF_CPAIT_JS_OPTIMIZATIONS.int + 1)
+  CEF_CPAIT_INDIGO* = CefChromePageActionIconTypeT(CEF_CPAIT_RECORD_REPLAY.int + 1)
+  CEF_CPAIT_FEDERATION* = CefChromePageActionIconTypeT(CEF_CPAIT_INDIGO.int + 1)
+  CEF_CPAIT_GLIC* = CefChromePageActionIconTypeT(CEF_CPAIT_FEDERATION.int + 1)
+  CEF_CPAIT_ANCHORED_CONTEXTUAL_CUE* = CefChromePageActionIconTypeT(CEF_CPAIT_GLIC.int + 1)
+  CEF_CPAIT_WEB_AUTHN_AMBIENT_SIGNIN* = CefChromePageActionIconTypeT(CEF_CPAIT_ANCHORED_CONTEXTUAL_CUE.int + 1)
+  CEF_CPAIT_AUTOFILL_PAYMENT* = CefChromePageActionIconTypeT(CEF_CPAIT_WEB_AUTHN_AMBIENT_SIGNIN.int + 1)
+  CEF_CPAIT_MULTISTEP_FILTER* = CefChromePageActionIconTypeT(CEF_CPAIT_AUTOFILL_PAYMENT.int + 1)
+  CEF_CPAIT_PAYMENTS_CHURNED_USERS* = CefChromePageActionIconTypeT(CEF_CPAIT_MULTISTEP_FILTER.int + 1)
+  CEF_CPAIT_FAKE_PAGE_ACTION_FOR_DEBUG* = CefChromePageActionIconTypeT(CEF_CPAIT_PAYMENTS_CHURNED_USERS.int + 1)
+  CEF_CPAIT_WALLET_REMINDER_NOTICE* = CefChromePageActionIconTypeT(CEF_CPAIT_FAKE_PAGE_ACTION_FOR_DEBUG.int + 1)
+  CEF_CPAIT_GMAIL_OTP_OPT_IN* = CefChromePageActionIconTypeT(CEF_CPAIT_WALLET_REMINDER_NOTICE.int + 1)
+  CEF_CPAIT_NUM_VALUES* = CefChromePageActionIconTypeT(CEF_CPAIT_GMAIL_OTP_OPT_IN.int + 1)
+
+const
+  CEF_CHANNEL_LAYOUT_NONE* = CefChannelLayoutT(0)
+  CEF_CHANNEL_LAYOUT_UNSUPPORTED* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_NONE.int + 1)
+  CEF_CHANNEL_LAYOUT_MONO* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_UNSUPPORTED.int + 1)
+  CEF_CHANNEL_LAYOUT_STEREO* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_MONO.int + 1)
+  CEF_CHANNEL_LAYOUT_2_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_STEREO.int + 1)
+  CEF_CHANNEL_LAYOUT_SURROUND* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_2_1.int + 1)
+  CEF_CHANNEL_LAYOUT_4_0* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_SURROUND.int + 1)
+  CEF_CHANNEL_LAYOUT_2_2* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_4_0.int + 1)
+  CEF_CHANNEL_LAYOUT_QUAD* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_2_2.int + 1)
+  CEF_CHANNEL_LAYOUT_5_0* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_QUAD.int + 1)
+  CEF_CHANNEL_LAYOUT_5_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_0.int + 1)
+  CEF_CHANNEL_LAYOUT_5_0_BACK* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_1.int + 1)
+  CEF_CHANNEL_LAYOUT_5_1_BACK* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_0_BACK.int + 1)
+  CEF_CHANNEL_LAYOUT_7_0* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_1_BACK.int + 1)
+  CEF_CHANNEL_LAYOUT_7_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_0.int + 1)
+  CEF_CHANNEL_LAYOUT_7_1_WIDE* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_1.int + 1)
+  CEF_CHANNEL_LAYOUT_STEREO_DOWNMIX* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_1_WIDE.int + 1)
+  CEF_CHANNEL_LAYOUT_2POINT1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_STEREO_DOWNMIX.int + 1)
+  CEF_CHANNEL_LAYOUT_3_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_2POINT1.int + 1)
+  CEF_CHANNEL_LAYOUT_4_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_3_1.int + 1)
+  CEF_CHANNEL_LAYOUT_6_0* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_4_1.int + 1)
+  CEF_CHANNEL_LAYOUT_6_0_FRONT* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_6_0.int + 1)
+  CEF_CHANNEL_LAYOUT_HEXAGONAL* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_6_0_FRONT.int + 1)
+  CEF_CHANNEL_LAYOUT_6_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_HEXAGONAL.int + 1)
+  CEF_CHANNEL_LAYOUT_6_1_BACK* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_6_1.int + 1)
+  CEF_CHANNEL_LAYOUT_6_1_FRONT* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_6_1_BACK.int + 1)
+  CEF_CHANNEL_LAYOUT_7_0_FRONT* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_6_1_FRONT.int + 1)
+  CEF_CHANNEL_LAYOUT_7_1_WIDE_BACK* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_0_FRONT.int + 1)
+  CEF_CHANNEL_LAYOUT_OCTAGONAL* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_1_WIDE_BACK.int + 1)
+  CEF_CHANNEL_LAYOUT_DISCRETE* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_OCTAGONAL.int + 1)
+  CEF_CHANNEL_LAYOUT_STEREO_AND_KEYBOARD_MIC* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_DISCRETE.int + 1)
+  CEF_CHANNEL_LAYOUT_4_1_QUAD_SIDE* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_STEREO_AND_KEYBOARD_MIC.int + 1)
+  CEF_CHANNEL_LAYOUT_BITSTREAM* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_4_1_QUAD_SIDE.int + 1)
+  CEF_CHANNEL_LAYOUT_5_1_4_DOWNMIX* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_BITSTREAM.int + 1)
+  CEF_CHANNEL_LAYOUT_1_1* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_1_4_DOWNMIX.int + 1)
+  CEF_CHANNEL_LAYOUT_3_1_BACK* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_1_1.int + 1)
+  CEF_CHANNEL_LAYOUT_5_1_4* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_3_1_BACK.int + 1)
+  CEF_CHANNEL_LAYOUT_7_1_4* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_5_1_4.int + 1)
+  CEF_CHANNEL_NUM_VALUES* = CefChannelLayoutT(CEF_CHANNEL_LAYOUT_7_1_4.int + 1)
+
+const
+  PDE_TYPE_EMPTY* = CefPostDataElementTypeT(0)
+  PDE_TYPE_BYTES* = CefPostDataElementTypeT(PDE_TYPE_EMPTY.int + 1)
+  PDE_TYPE_FILE* = CefPostDataElementTypeT(PDE_TYPE_BYTES.int + 1)
+  PDE_TYPE_NUM_VALUES* = CefPostDataElementTypeT(PDE_TYPE_FILE.int + 1)
+
+const
+  TS_ABNORMAL_TERMINATION* = CefTerminationStatusT(0)
+  TS_PROCESS_WAS_KILLED* = CefTerminationStatusT(TS_ABNORMAL_TERMINATION.int + 1)
+  TS_PROCESS_CRASHED* = CefTerminationStatusT(TS_PROCESS_WAS_KILLED.int + 1)
+  TS_PROCESS_OOM* = CefTerminationStatusT(TS_PROCESS_CRASHED.int + 1)
+  TS_LAUNCH_FAILED* = CefTerminationStatusT(TS_PROCESS_OOM.int + 1)
+  TS_INTEGRITY_FAILURE* = CefTerminationStatusT(TS_LAUNCH_FAILED.int + 1)
+  TS_EVICTED_FOR_MEMORY* = CefTerminationStatusT(TS_INTEGRITY_FAILURE.int + 1)
+  TS_NUM_VALUES* = CefTerminationStatusT(TS_EVICTED_FOR_MEMORY.int + 1)
+
+const
+  CEF_WOD_UNKNOWN* = CefWindowOpenDispositionT(0)
+  CEF_WOD_CURRENT_TAB* = CefWindowOpenDispositionT(CEF_WOD_UNKNOWN.int + 1)
+  CEF_WOD_SINGLETON_TAB* = CefWindowOpenDispositionT(CEF_WOD_CURRENT_TAB.int + 1)
+  CEF_WOD_NEW_FOREGROUND_TAB* = CefWindowOpenDispositionT(CEF_WOD_SINGLETON_TAB.int + 1)
+  CEF_WOD_NEW_BACKGROUND_TAB* = CefWindowOpenDispositionT(CEF_WOD_NEW_FOREGROUND_TAB.int + 1)
+  CEF_WOD_NEW_POPUP* = CefWindowOpenDispositionT(CEF_WOD_NEW_BACKGROUND_TAB.int + 1)
+  CEF_WOD_NEW_WINDOW* = CefWindowOpenDispositionT(CEF_WOD_NEW_POPUP.int + 1)
+  CEF_WOD_SAVE_TO_DISK* = CefWindowOpenDispositionT(CEF_WOD_NEW_WINDOW.int + 1)
+  CEF_WOD_OFF_THE_RECORD* = CefWindowOpenDispositionT(CEF_WOD_SAVE_TO_DISK.int + 1)
+  CEF_WOD_IGNORE_ACTION* = CefWindowOpenDispositionT(CEF_WOD_OFF_THE_RECORD.int + 1)
+  CEF_WOD_SWITCH_TO_TAB* = CefWindowOpenDispositionT(CEF_WOD_IGNORE_ACTION.int + 1)
+  CEF_WOD_NEW_PICTURE_IN_PICTURE* = CefWindowOpenDispositionT(CEF_WOD_SWITCH_TO_TAB.int + 1)
+  CEF_WOD_NEW_SPLIT_VIEW* = CefWindowOpenDispositionT(CEF_WOD_NEW_PICTURE_IN_PICTURE.int + 1)
+  CEF_WOD_NUM_VALUES* = CefWindowOpenDispositionT(CEF_WOD_NEW_SPLIT_VIEW.int + 1)
+
+const
+  ERR_NONE* = CefErrorCodeT(0)
+  ERR_IO_PENDING* = CefErrorCodeT(-1)
+  ERR_FAILED* = CefErrorCodeT(-2)
+  ERR_ABORTED* = CefErrorCodeT(-3)
+  ERR_INVALID_ARGUMENT* = CefErrorCodeT(-4)
+  ERR_INVALID_HANDLE* = CefErrorCodeT(-5)
+  ERR_FILE_NOT_FOUND* = CefErrorCodeT(-6)
+  ERR_TIMED_OUT* = CefErrorCodeT(-7)
+  ERR_FILE_TOO_BIG* = CefErrorCodeT(-8)
+  ERR_UNEXPECTED* = CefErrorCodeT(-9)
+  ERR_ACCESS_DENIED* = CefErrorCodeT(-10)
+  ERR_NOT_IMPLEMENTED* = CefErrorCodeT(-11)
+  ERR_INSUFFICIENT_RESOURCES* = CefErrorCodeT(-12)
+  ERR_OUT_OF_MEMORY* = CefErrorCodeT(-13)
+  ERR_UPLOAD_FILE_CHANGED* = CefErrorCodeT(-14)
+  ERR_SOCKET_NOT_CONNECTED* = CefErrorCodeT(-15)
+  ERR_FILE_EXISTS* = CefErrorCodeT(-16)
+  ERR_FILE_PATH_TOO_LONG* = CefErrorCodeT(-17)
+  ERR_FILE_NO_SPACE* = CefErrorCodeT(-18)
+  ERR_FILE_VIRUS_INFECTED* = CefErrorCodeT(-19)
+  ERR_BLOCKED_BY_CLIENT* = CefErrorCodeT(-20)
+  ERR_NETWORK_CHANGED* = CefErrorCodeT(-21)
+  ERR_BLOCKED_BY_ADMINISTRATOR* = CefErrorCodeT(-22)
+  ERR_SOCKET_IS_CONNECTED* = CefErrorCodeT(-23)
+  ERR_UPLOAD_STREAM_REWIND_NOT_SUPPORTED* = CefErrorCodeT(-25)
+  ERR_CONTEXT_SHUT_DOWN* = CefErrorCodeT(-26)
+  ERR_BLOCKED_BY_RESPONSE* = CefErrorCodeT(-27)
+  ERR_CLEARTEXT_NOT_PERMITTED* = CefErrorCodeT(-29)
+  ERR_BLOCKED_BY_CSP* = CefErrorCodeT(-30)
+  ERR_BLOCKED_BY_ORB* = CefErrorCodeT(-32)
+  ERR_NETWORK_ACCESS_REVOKED* = CefErrorCodeT(-33)
+  ERR_BLOCKED_BY_FINGERPRINTING_PROTECTION* = CefErrorCodeT(-34)
+  ERR_BLOCKED_IN_INCOGNITO_BY_ADMINISTRATOR* = CefErrorCodeT(-35)
+  ERR_LOCAL_NETWORK_PERMISSION_MISSING* = CefErrorCodeT(-36)
+  ERR_STRICT_ECH_REQUIRED* = CefErrorCodeT(-37)
+  ERR_CONNECTION_CLOSED* = CefErrorCodeT(-100)
+  ERR_CONNECTION_RESET* = CefErrorCodeT(-101)
+  ERR_CONNECTION_REFUSED* = CefErrorCodeT(-102)
+  ERR_CONNECTION_ABORTED* = CefErrorCodeT(-103)
+  ERR_CONNECTION_FAILED* = CefErrorCodeT(-104)
+  ERR_NAME_NOT_RESOLVED* = CefErrorCodeT(-105)
+  ERR_INTERNET_DISCONNECTED* = CefErrorCodeT(-106)
+  ERR_SSL_PROTOCOL_ERROR* = CefErrorCodeT(-107)
+  ERR_ADDRESS_INVALID* = CefErrorCodeT(-108)
+  ERR_ADDRESS_UNREACHABLE* = CefErrorCodeT(-109)
+  ERR_SSL_CLIENT_AUTH_CERT_NEEDED* = CefErrorCodeT(-110)
+  ERR_TUNNEL_CONNECTION_FAILED* = CefErrorCodeT(-111)
+  ERR_SSL_VERSION_OR_CIPHER_MISMATCH* = CefErrorCodeT(-113)
+  ERR_SSL_RENEGOTIATION_REQUESTED* = CefErrorCodeT(-114)
+  ERR_PROXY_AUTH_UNSUPPORTED* = CefErrorCodeT(-115)
+  ERR_BAD_SSL_CLIENT_AUTH_CERT* = CefErrorCodeT(-117)
+  ERR_CONNECTION_TIMED_OUT* = CefErrorCodeT(-118)
+  ERR_HOST_RESOLVER_QUEUE_TOO_LARGE* = CefErrorCodeT(-119)
+  ERR_SOCKS_CONNECTION_FAILED* = CefErrorCodeT(-120)
+  ERR_SOCKS_CONNECTION_HOST_UNREACHABLE* = CefErrorCodeT(-121)
+  ERR_ALPN_NEGOTIATION_FAILED* = CefErrorCodeT(-122)
+  ERR_SSL_NO_RENEGOTIATION* = CefErrorCodeT(-123)
+  ERR_WINSOCK_UNEXPECTED_WRITTEN_BYTES* = CefErrorCodeT(-124)
+  ERR_SSL_DECOMPRESSION_FAILURE_ALERT* = CefErrorCodeT(-125)
+  ERR_SSL_BAD_RECORD_MAC_ALERT* = CefErrorCodeT(-126)
+  ERR_PROXY_AUTH_REQUESTED* = CefErrorCodeT(-127)
+  ERR_PROXY_CONNECTION_FAILED* = CefErrorCodeT(-130)
+  ERR_MANDATORY_PROXY_CONFIGURATION_FAILED* = CefErrorCodeT(-131)
+  ERR_PRECONNECT_MAX_SOCKET_LIMIT* = CefErrorCodeT(-133)
+  ERR_SSL_CLIENT_AUTH_PRIVATE_KEY_ACCESS_DENIED* = CefErrorCodeT(-134)
+  ERR_SSL_CLIENT_AUTH_CERT_NO_PRIVATE_KEY* = CefErrorCodeT(-135)
+  ERR_PROXY_CERTIFICATE_INVALID* = CefErrorCodeT(-136)
+  ERR_NAME_RESOLUTION_FAILED* = CefErrorCodeT(-137)
+  ERR_NETWORK_ACCESS_DENIED* = CefErrorCodeT(-138)
+  ERR_TEMPORARILY_THROTTLED* = CefErrorCodeT(-139)
+  ERR_SSL_CLIENT_AUTH_SIGNATURE_FAILED* = CefErrorCodeT(-141)
+  ERR_MSG_TOO_BIG* = CefErrorCodeT(-142)
+  ERR_WS_PROTOCOL_ERROR* = CefErrorCodeT(-145)
+  ERR_ADDRESS_IN_USE* = CefErrorCodeT(-147)
+  ERR_SSL_PINNED_KEY_NOT_IN_CERT_CHAIN* = CefErrorCodeT(-150)
+  ERR_CLIENT_AUTH_CERT_TYPE_UNSUPPORTED* = CefErrorCodeT(-151)
+  ERR_SSL_DECRYPT_ERROR_ALERT* = CefErrorCodeT(-153)
+  ERR_WS_THROTTLE_QUEUE_TOO_LARGE* = CefErrorCodeT(-154)
+  ERR_SSL_SERVER_CERT_CHANGED* = CefErrorCodeT(-156)
+  ERR_SSL_UNRECOGNIZED_NAME_ALERT* = CefErrorCodeT(-159)
+  ERR_SOCKET_SET_RECEIVE_BUFFER_SIZE_ERROR* = CefErrorCodeT(-160)
+  ERR_SOCKET_SET_SEND_BUFFER_SIZE_ERROR* = CefErrorCodeT(-161)
+  ERR_SOCKET_RECEIVE_BUFFER_SIZE_UNCHANGEABLE* = CefErrorCodeT(-162)
+  ERR_SOCKET_SEND_BUFFER_SIZE_UNCHANGEABLE* = CefErrorCodeT(-163)
+  ERR_SSL_CLIENT_AUTH_CERT_BAD_FORMAT* = CefErrorCodeT(-164)
+  ERR_ICANN_NAME_COLLISION* = CefErrorCodeT(-166)
+  ERR_SSL_SERVER_CERT_BAD_FORMAT* = CefErrorCodeT(-167)
+  ERR_CT_STH_PARSING_FAILED* = CefErrorCodeT(-168)
+  ERR_CT_STH_INCOMPLETE* = CefErrorCodeT(-169)
+  ERR_UNABLE_TO_REUSE_CONNECTION_FOR_PROXY_AUTH* = CefErrorCodeT(-170)
+  ERR_CT_CONSISTENCY_PROOF_PARSING_FAILED* = CefErrorCodeT(-171)
+  ERR_SSL_OBSOLETE_CIPHER* = CefErrorCodeT(-172)
+  ERR_WS_UPGRADE* = CefErrorCodeT(-173)
+  ERR_READ_IF_READY_NOT_IMPLEMENTED* = CefErrorCodeT(-174)
+  ERR_NO_BUFFER_SPACE* = CefErrorCodeT(-176)
+  ERR_SSL_CLIENT_AUTH_NO_COMMON_ALGORITHMS* = CefErrorCodeT(-177)
+  ERR_EARLY_DATA_REJECTED* = CefErrorCodeT(-178)
+  ERR_WRONG_VERSION_ON_EARLY_DATA* = CefErrorCodeT(-179)
+  ERR_TLS13_DOWNGRADE_DETECTED* = CefErrorCodeT(-180)
+  ERR_SSL_KEY_USAGE_INCOMPATIBLE* = CefErrorCodeT(-181)
+  ERR_INVALID_ECH_CONFIG_LIST* = CefErrorCodeT(-182)
+  ERR_ECH_NOT_NEGOTIATED* = CefErrorCodeT(-183)
+  ERR_ECH_FALLBACK_CERTIFICATE_INVALID* = CefErrorCodeT(-184)
+  ERR_PROXY_UNABLE_TO_CONNECT_TO_DESTINATION* = CefErrorCodeT(-186)
+  ERR_PROXY_DELEGATE_CANCELED_CONNECT_REQUEST* = CefErrorCodeT(-187)
+  ERR_PROXY_DELEGATE_CANCELED_CONNECT_RESPONSE* = CefErrorCodeT(-188)
+  ERR_CONTROL_MSG_TOO_BIG* = CefErrorCodeT(-189)
+  ERR_MULTICAST_NOT_ALLOWED* = CefErrorCodeT(-190)
+  ERR_CERT_COMMON_NAME_INVALID* = CefErrorCodeT(-200)
+  ERR_CERT_DATE_INVALID* = CefErrorCodeT(-201)
+  ERR_CERT_AUTHORITY_INVALID* = CefErrorCodeT(-202)
+  ERR_CERT_CONTAINS_ERRORS* = CefErrorCodeT(-203)
+  ERR_CERT_NO_REVOCATION_MECHANISM* = CefErrorCodeT(-204)
+  ERR_CERT_UNABLE_TO_CHECK_REVOCATION* = CefErrorCodeT(-205)
+  ERR_CERT_REVOKED* = CefErrorCodeT(-206)
+  ERR_CERT_INVALID* = CefErrorCodeT(-207)
+  ERR_CERT_WEAK_SIGNATURE_ALGORITHM* = CefErrorCodeT(-208)
+  ERR_CERT_NON_UNIQUE_NAME* = CefErrorCodeT(-210)
+  ERR_CERT_WEAK_KEY* = CefErrorCodeT(-211)
+  ERR_CERT_NAME_CONSTRAINT_VIOLATION* = CefErrorCodeT(-212)
+  ERR_CERT_VALIDITY_TOO_LONG* = CefErrorCodeT(-213)
+  ERR_CERTIFICATE_TRANSPARENCY_REQUIRED* = CefErrorCodeT(-214)
+  ERR_CERT_KNOWN_INTERCEPTION_BLOCKED* = CefErrorCodeT(-217)
+  ERR_CERT_SELF_SIGNED_LOCAL_NETWORK* = CefErrorCodeT(-219)
+  ERR_CERT_END* = CefErrorCodeT(-220)
+  ERR_INVALID_URL* = CefErrorCodeT(-300)
+  ERR_DISALLOWED_URL_SCHEME* = CefErrorCodeT(-301)
+  ERR_UNKNOWN_URL_SCHEME* = CefErrorCodeT(-302)
+  ERR_INVALID_REDIRECT* = CefErrorCodeT(-303)
+  ERR_TOO_MANY_REDIRECTS* = CefErrorCodeT(-310)
+  ERR_UNSAFE_REDIRECT* = CefErrorCodeT(-311)
+  ERR_UNSAFE_PORT* = CefErrorCodeT(-312)
+  ERR_INVALID_RESPONSE* = CefErrorCodeT(-320)
+  ERR_INVALID_CHUNKED_ENCODING* = CefErrorCodeT(-321)
+  ERR_METHOD_NOT_SUPPORTED* = CefErrorCodeT(-322)
+  ERR_UNEXPECTED_PROXY_AUTH* = CefErrorCodeT(-323)
+  ERR_EMPTY_RESPONSE* = CefErrorCodeT(-324)
+  ERR_RESPONSE_HEADERS_TOO_BIG* = CefErrorCodeT(-325)
+  ERR_PAC_SCRIPT_FAILED* = CefErrorCodeT(-327)
+  ERR_REQUEST_RANGE_NOT_SATISFIABLE* = CefErrorCodeT(-328)
+  ERR_MALFORMED_IDENTITY* = CefErrorCodeT(-329)
+  ERR_CONTENT_DECODING_FAILED* = CefErrorCodeT(-330)
+  ERR_NETWORK_IO_SUSPENDED* = CefErrorCodeT(-331)
+  ERR_NO_SUPPORTED_PROXIES* = CefErrorCodeT(-336)
+  ERR_HTTP2_PROTOCOL_ERROR* = CefErrorCodeT(-337)
+  ERR_INVALID_AUTH_CREDENTIALS* = CefErrorCodeT(-338)
+  ERR_UNSUPPORTED_AUTH_SCHEME* = CefErrorCodeT(-339)
+  ERR_ENCODING_DETECTION_FAILED* = CefErrorCodeT(-340)
+  ERR_MISSING_AUTH_CREDENTIALS* = CefErrorCodeT(-341)
+  ERR_UNEXPECTED_SECURITY_LIBRARY_STATUS* = CefErrorCodeT(-342)
+  ERR_MISCONFIGURED_AUTH_ENVIRONMENT* = CefErrorCodeT(-343)
+  ERR_UNDOCUMENTED_SECURITY_LIBRARY_STATUS* = CefErrorCodeT(-344)
+  ERR_RESPONSE_BODY_TOO_BIG_TO_DRAIN* = CefErrorCodeT(-345)
+  ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_LENGTH* = CefErrorCodeT(-346)
+  ERR_INCOMPLETE_HTTP2_HEADERS* = CefErrorCodeT(-347)
+  ERR_PAC_NOT_IN_DHCP* = CefErrorCodeT(-348)
+  ERR_RESPONSE_HEADERS_MULTIPLE_CONTENT_DISPOSITION* = CefErrorCodeT(-349)
+  ERR_RESPONSE_HEADERS_MULTIPLE_LOCATION* = CefErrorCodeT(-350)
+  ERR_HTTP2_SERVER_REFUSED_STREAM* = CefErrorCodeT(-351)
+  ERR_HTTP2_PING_FAILED* = CefErrorCodeT(-352)
+  ERR_CONTENT_LENGTH_MISMATCH* = CefErrorCodeT(-354)
+  ERR_INCOMPLETE_CHUNKED_ENCODING* = CefErrorCodeT(-355)
+  ERR_QUIC_PROTOCOL_ERROR* = CefErrorCodeT(-356)
+  ERR_RESPONSE_HEADERS_TRUNCATED* = CefErrorCodeT(-357)
+  ERR_QUIC_HANDSHAKE_FAILED* = CefErrorCodeT(-358)
+  ERR_HTTP2_INADEQUATE_TRANSPORT_SECURITY* = CefErrorCodeT(-360)
+  ERR_HTTP2_FLOW_CONTROL_ERROR* = CefErrorCodeT(-361)
+  ERR_HTTP2_FRAME_SIZE_ERROR* = CefErrorCodeT(-362)
+  ERR_HTTP2_COMPRESSION_ERROR* = CefErrorCodeT(-363)
+  ERR_PROXY_AUTH_REQUESTED_WITH_NO_CONNECTION* = CefErrorCodeT(-364)
+  ERR_HTTP_1_1_REQUIRED* = CefErrorCodeT(-365)
+  ERR_PROXY_HTTP_1_1_REQUIRED* = CefErrorCodeT(-366)
+  ERR_PAC_SCRIPT_TERMINATED* = CefErrorCodeT(-367)
+  ERR_INVALID_HTTP_RESPONSE* = CefErrorCodeT(-370)
+  ERR_CONTENT_DECODING_INIT_FAILED* = CefErrorCodeT(-371)
+  ERR_HTTP2_RST_STREAM_NO_ERROR_RECEIVED* = CefErrorCodeT(-372)
+  ERR_TOO_MANY_RETRIES* = CefErrorCodeT(-375)
+  ERR_HTTP2_STREAM_CLOSED* = CefErrorCodeT(-376)
+  ERR_HTTP_RESPONSE_CODE_FAILURE* = CefErrorCodeT(-379)
+  ERR_QUIC_CERT_ROOT_NOT_KNOWN* = CefErrorCodeT(-380)
+  ERR_QUIC_GOAWAY_REQUEST_CAN_BE_RETRIED* = CefErrorCodeT(-381)
+  ERR_TOO_MANY_ACCEPT_CH_RESTARTS* = CefErrorCodeT(-382)
+  ERR_INCONSISTENT_IP_ADDRESS_SPACE* = CefErrorCodeT(-383)
+  ERR_CACHED_IP_ADDRESS_SPACE_BLOCKED_BY_LOCAL_NETWORK_ACCESS_POLICY* = CefErrorCodeT(-384)
+  ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS* = CefErrorCodeT(-385)
+  ERR_ZSTD_WINDOW_SIZE_TOO_BIG* = CefErrorCodeT(-386)
+  ERR_DICTIONARY_LOAD_FAILED* = CefErrorCodeT(-387)
+  ERR_UNEXPECTED_CONTENT_DICTIONARY_HEADER* = CefErrorCodeT(-388)
+  ERR_CACHE_MISS* = CefErrorCodeT(-400)
+  ERR_CACHE_READ_FAILURE* = CefErrorCodeT(-401)
+  ERR_CACHE_WRITE_FAILURE* = CefErrorCodeT(-402)
+  ERR_CACHE_OPERATION_NOT_SUPPORTED* = CefErrorCodeT(-403)
+  ERR_CACHE_OPEN_FAILURE* = CefErrorCodeT(-404)
+  ERR_CACHE_CREATE_FAILURE* = CefErrorCodeT(-405)
+  ERR_CACHE_RACE* = CefErrorCodeT(-406)
+  ERR_CACHE_CHECKSUM_READ_FAILURE* = CefErrorCodeT(-407)
+  ERR_CACHE_CHECKSUM_MISMATCH* = CefErrorCodeT(-408)
+  ERR_CACHE_LOCK_TIMEOUT* = CefErrorCodeT(-409)
+  ERR_CACHE_AUTH_FAILURE_AFTER_READ* = CefErrorCodeT(-410)
+  ERR_CACHE_ENTRY_NOT_SUITABLE* = CefErrorCodeT(-411)
+  ERR_CACHE_DOOM_FAILURE* = CefErrorCodeT(-412)
+  ERR_CACHE_OPEN_OR_CREATE_FAILURE* = CefErrorCodeT(-413)
+  ERR_CACHE_COMPRESSION_FAILURE* = CefErrorCodeT(-414)
+  ERR_INSECURE_RESPONSE* = CefErrorCodeT(-501)
+  ERR_NO_PRIVATE_KEY_FOR_CERT* = CefErrorCodeT(-502)
+  ERR_ADD_USER_CERT_FAILED* = CefErrorCodeT(-503)
+  ERR_INVALID_SIGNED_EXCHANGE* = CefErrorCodeT(-504)
+  ERR_INVALID_WEB_BUNDLE* = CefErrorCodeT(-505)
+  ERR_TRUST_TOKEN_OPERATION_FAILED* = CefErrorCodeT(-506)
+  ERR_TRUST_TOKEN_OPERATION_SUCCESS_WITHOUT_SENDING_REQUEST* = CefErrorCodeT(-507)
+  ERR_HTTPENGINE_PROVIDER_IN_USE* = CefErrorCodeT(-508)
+  ERR_PKCS12_IMPORT_BAD_PASSWORD* = CefErrorCodeT(-701)
+  ERR_PKCS12_IMPORT_FAILED* = CefErrorCodeT(-702)
+  ERR_IMPORT_CA_CERT_NOT_CA* = CefErrorCodeT(-703)
+  ERR_IMPORT_CERT_ALREADY_EXISTS* = CefErrorCodeT(-704)
+  ERR_IMPORT_CA_CERT_FAILED* = CefErrorCodeT(-705)
+  ERR_IMPORT_SERVER_CERT_FAILED* = CefErrorCodeT(-706)
+  ERR_PKCS12_IMPORT_INVALID_MAC* = CefErrorCodeT(-707)
+  ERR_PKCS12_IMPORT_INVALID_FILE* = CefErrorCodeT(-708)
+  ERR_PKCS12_IMPORT_UNSUPPORTED* = CefErrorCodeT(-709)
+  ERR_KEY_GENERATION_FAILED* = CefErrorCodeT(-710)
+  ERR_PRIVATE_KEY_EXPORT_FAILED* = CefErrorCodeT(-712)
+  ERR_SELF_SIGNED_CERT_GENERATION_FAILED* = CefErrorCodeT(-713)
+  ERR_CERT_DATABASE_CHANGED* = CefErrorCodeT(-714)
+  ERR_CERT_VERIFIER_CHANGED* = CefErrorCodeT(-716)
+  ERR_DNS_MALFORMED_RESPONSE* = CefErrorCodeT(-800)
+  ERR_DNS_SERVER_REQUIRES_TCP* = CefErrorCodeT(-801)
+  ERR_DNS_TIMED_OUT* = CefErrorCodeT(-803)
+  ERR_DNS_CACHE_MISS* = CefErrorCodeT(-804)
+  ERR_DNS_SEARCH_EMPTY* = CefErrorCodeT(-805)
+  ERR_DNS_SORT_ERROR* = CefErrorCodeT(-806)
+  ERR_DNS_SECURE_RESOLVER_HOSTNAME_RESOLUTION_FAILED* = CefErrorCodeT(-808)
+  ERR_DNS_NAME_HTTPS_ONLY* = CefErrorCodeT(-809)
+  ERR_DNS_REQUEST_CANCELLED* = CefErrorCodeT(-810)
+  ERR_DNS_NO_MATCHING_SUPPORTED_ALPN* = CefErrorCodeT(-811)
+  ERR_DNS_SECURE_PROBE_RECORD_INVALID* = CefErrorCodeT(-814)
+  ERR_DNS_CACHE_INVALIDATION_IN_PROGRESS* = CefErrorCodeT(-815)
+  ERR_DNS_FORMAT_ERROR* = CefErrorCodeT(-816)
+  ERR_DNS_SERVER_FAILURE* = CefErrorCodeT(-817)
+  ERR_DNS_NOT_IMPLEMENTED* = CefErrorCodeT(-818)
+  ERR_DNS_REFUSED* = CefErrorCodeT(-819)
+  ERR_DNS_OTHER_FAILURE* = CefErrorCodeT(-820)
+  ERR_DNS_DIRECT_ONLY* = CefErrorCodeT(-821)
+  ERR_BLOB_INVALID_CONSTRUCTION_ARGUMENTS* = CefErrorCodeT(-900)
+  ERR_BLOB_OUT_OF_MEMORY* = CefErrorCodeT(-901)
+  ERR_BLOB_FILE_WRITE_FAILED* = CefErrorCodeT(-902)
+  ERR_BLOB_SOURCE_DIED_IN_TRANSIT* = CefErrorCodeT(-903)
+  ERR_BLOB_DEREFERENCED_WHILE_BUILDING* = CefErrorCodeT(-904)
+  ERR_BLOB_REFERENCED_BLOB_BROKEN* = CefErrorCodeT(-905)
+  ERR_BLOB_REFERENCED_FILE_UNAVAILABLE* = CefErrorCodeT(-906)
+
+const
   CEF_RUNTIME_STYLE_DEFAULT* = CefRuntimeStyleT(0)
   CEF_RUNTIME_STYLE_CHROME* = CefRuntimeStyleT(CEF_RUNTIME_STYLE_DEFAULT.int + 1)
   CEF_RUNTIME_STYLE_ALLOY* = CefRuntimeStyleT(CEF_RUNTIME_STYLE_CHROME.int + 1)
@@ -13476,6 +14957,729 @@ proc cefUrlrequestCreate*(request: ptr CefRequestT;
 ##
 ##  NOTE: This struct is allocated client-side.
 ##
+
+proc cefComponentUpdaterGet*(): ptr CefComponentUpdaterT {.cdecl, raises: [],
+    importc: "cef_component_updater_get".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=b9463fb02ff4fc1cd1db91a289ee3bde0de08786$
+##
+##
+##  Crash reporting is configured using an INI-style config file named
+##  "crash_reporter.cfg". On Windows and Linux this file must be placed next to
+##  the main application executable. On macOS this file must be placed in the
+##  top-level app bundle Resources directory (e.g.
+##  "<appname>.app/Contents/Resources"). File contents are as follows:
+##
+##  <pre>
+##   # Comments start with a hash character and must be on their own line.
+##
+##   [Config]
+##   ProductName=<Value of the "prod" crash key; defaults to "cef">
+##   ProductVersion=<Value of the "ver" crash key; defaults to the CEF version>
+##   AppName=<Windows only; App-specific folder name component for storing crash
+##            information; default to "CEF">
+##   ExternalHandler=<Windows only; Name of the external handler exe to use
+##                    instead of re-launching the main exe; default to empty>
+##   BrowserCrashForwardingEnabled=<macOS only; True if browser process crashes
+##                                  should be forwarded to the system crash
+##                                  reporter; default to false>
+##   ServerURL=<crash server URL; default to empty>
+##   RateLimitEnabled=<True if uploads should be rate limited; default to true>
+##   MaxUploadsPerDay=<Max uploads per 24 hours, used if rate limit is enabled;
+##                     default to 5>
+##   MaxDatabaseSizeInMb=<Total crash report disk usage greater than this value
+##                        will cause older reports to be deleted; default to 20>
+##   MaxDatabaseAgeInDays=<Crash reports older than this value will be deleted;
+##                         default to 5>
+##
+##   [CrashKeys]
+##   my_key1=<small|medium|large>
+##   my_key2=<small|medium|large>
+##  </pre>
+##
+##  <b>Config section:</b>
+##
+##  If "ProductName" and/or "ProductVersion" are set then the specified values
+##  will be included in the crash dump metadata. On macOS if these values are
+##  set to NULL then they will be retrieved from the Info.plist file using the
+##  "CFBundleName" and "CFBundleShortVersionString" keys respectively.
+##
+##  If "AppName" is set on Windows then crash report information (metrics,
+##  database and dumps) will be stored locally on disk under the
+##  "C:\Users\[CurrentUser]\AppData\Local\[AppName]\User Data" folder. On other
+##  platforms the cef_settings_t.root_cache_path value will be used.
+##
+##  If "ExternalHandler" is set on Windows then the specified exe will be
+##  launched as the crashpad-handler instead of re-launching the main process
+##  exe. The value can be an absolute path or a path relative to the main exe
+##  directory. On Linux the cef_settings_t.browser_subprocess_path value will be
+##  used. On macOS the existing subprocess app bundle will be used.
+##
+##  If "BrowserCrashForwardingEnabled" is set to true (1) on macOS then browser
+##  process crashes will be forwarded to the system crash reporter. This results
+##  in the crash UI dialog being displayed to the user and crash reports being
+##  logged under "~/Library/Logs/DiagnosticReports". Forwarding of crash reports
+##  from non-browser processes and Debug builds is always disabled.
+##
+##  If "ServerURL" is set then crashes will be uploaded as a multi-part POST
+##  request to the specified URL. Otherwise, reports will only be stored locally
+##  on disk.
+##
+##  If "RateLimitEnabled" is set to true (1) then crash report uploads will be
+##  rate limited as follows:
+##   1. If "MaxUploadsPerDay" is set to a positive value then at most the
+##      specified number of crashes will be uploaded in each 24 hour period.
+##   2. If crash upload fails due to a network or server error then an
+##      incremental backoff delay up to a maximum of 24 hours will be applied
+##      for retries.
+##   3. If a backoff delay is applied and "MaxUploadsPerDay" is > 1 then the
+##      "MaxUploadsPerDay" value will be reduced to 1 until the client is
+##      restarted. This helps to avoid an upload flood when the network or
+##      server error is resolved.
+##  Rate limiting is not supported on Linux.
+##
+##  If "MaxDatabaseSizeInMb" is set to a positive value then crash report
+##  storage on disk will be limited to that size in megabytes. For example, on
+##  Windows each dump is about 600KB so a "MaxDatabaseSizeInMb" value of 20
+##  equates to about 34 crash reports stored on disk. Not supported on Linux.
+##
+##  If "MaxDatabaseAgeInDays" is set to a positive value then crash reports
+##  older than the specified age in days will be deleted. Not supported on
+##  Linux.
+##
+##  <b>CrashKeys section:</b>
+##
+##  A maximum of 26 crash keys of each size can be specified for use by the
+##  application. Crash key values will be truncated based on the specified size
+##  (small = 64 bytes, medium = 256 bytes, large = 1024 bytes). The value of
+##  crash keys can be set from any thread or process using the
+##  CefSetCrashKeyValue function. These key/value pairs will be sent to the
+##  crash server along with the crash dump file.
+##
+proc cefCrashReportingEnabled*(): cint {.cdecl, raises: [],
+                                      importc: "cef_crash_reporting_enabled".}
+##
+##  Sets or clears a specific key-value pair from the crash metadata.
+##
+
+proc cefSetCrashKeyValue*(key: ptr CefStringT; value: ptr CefStringT) {.cdecl, raises: [],
+    importc: "cef_set_crash_key_value".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=0718531725b1d69aadefd6f307c59c45d44fc14a$
+##
+##
+##  Creates a directory and all parent directories if they don't already exist.
+##  Returns true (1) on successful creation or if the directory already exists.
+##  The directory is only readable by the current user. Calling this function on
+##  the browser process UI or IO threads is not allowed.
+##
+proc cefCreateDirectory*(fullPath: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_create_directory".}
+##
+##  Get the temporary directory provided by the system.
+##
+##  WARNING: In general, you should use the temp directory variants below
+##  instead of this function. Those variants will ensure that the proper
+##  permissions are set so that other users on the system can't edit them while
+##  they're open (which could lead to security issues).
+##
+
+proc cefGetTempDirectory*(tempDir: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_get_temp_directory".}
+##
+##  Creates a new directory. On Windows if |prefix| is provided the new
+##  directory name is in the format of "prefixyyyy". Returns true (1) on success
+##  and sets |new_temp_path| to the full path of the directory that was created.
+##  The directory is only readable by the current user. Calling this function on
+##  the browser process UI or IO threads is not allowed.
+##
+
+proc cefCreateNewTempDirectory*(prefix: ptr CefStringT; newTempPath: ptr CefStringT): cint {.
+    cdecl, raises: [], importc: "cef_create_new_temp_directory".}
+##
+##  Creates a directory within another directory. Extra characters will be
+##  appended to |prefix| to ensure that the new directory does not have the same
+##  name as an existing directory. Returns true (1) on success and sets
+##  |new_dir| to the full path of the directory that was created. The directory
+##  is only readable by the current user. Calling this function on the browser
+##  process UI or IO threads is not allowed.
+##
+
+proc cefCreateTempDirectoryInDirectory*(baseDir: ptr CefStringT;
+                                       prefix: ptr CefStringT;
+                                       newDir: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_create_temp_directory_in_directory".}
+##
+##  Returns true (1) if the given path exists and is a directory. Calling this
+##  function on the browser process UI or IO threads is not allowed.
+##
+
+proc cefDirectoryExists*(path: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_directory_exists".}
+##
+##  Deletes the given path whether it's a file or a directory. If |path| is a
+##  directory all contents will be deleted.  If |recursive| is true (1) any sub-
+##  directories and their contents will also be deleted (equivalent to executing
+##  "rm -rf", so use with caution). On POSIX environments if |path| is a
+##  symbolic link then only the symlink will be deleted. Returns true (1) on
+##  successful deletion or if |path| does not exist. Calling this function on
+##  the browser process UI or IO threads is not allowed.
+##
+
+proc cefDeleteFile*(path: ptr CefStringT; recursive: cint): cint {.cdecl, raises: [],
+    importc: "cef_delete_file".}
+##
+##  Writes the contents of |src_dir| into a zip archive at |dest_file|. If
+##  |include_hidden_files| is true (1) files starting with "." will be included.
+##  Returns true (1) on success.  Calling this function on the browser process
+##  UI or IO threads is not allowed.
+##
+
+proc cefZipDirectory*(srcDir: ptr CefStringT; destFile: ptr CefStringT;
+                     includeHiddenFiles: cint): cint {.cdecl, raises: [],
+    importc: "cef_zip_directory".}
+##
+##  Loads the existing "Certificate Revocation Lists" file that is managed by
+##  Google Chrome. This file can generally be found in Chrome's User Data
+##  directory (e.g. "C:\Users\[User]\AppData\Local\Google\Chrome\User Data\" on
+##  Windows) and is updated periodically by Chrome's component updater service.
+##  Must be called in the browser process after the context has been
+##  initialized. See https://dev.chromium.org/Home/chromium-security/crlsets for
+##  background.
+##
+
+proc cefLoadCrlsetsFile*(path: ptr CefStringT) {.cdecl, raises: [],
+    importc: "cef_load_crlsets_file".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=3c0ad2bdd219c14ab4671cfbc5ec249261397f84$
+##
+##
+##  Returns true (1) if the application text direction is right-to-left.
+##
+proc cefIsRtl*(): cint {.cdecl, raises: [], importc: "cef_is_rtl".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=9b4640214f80e9810976c472950dbeffb637c94d$
+##
+##
+##  Add an entry to the cross-origin access whitelist.
+##
+##  The same-origin policy restricts how scripts hosted from different origins
+##  (scheme + domain + port) can communicate. By default, scripts can only
+##  access resources with the same origin. Scripts hosted on the HTTP and HTTPS
+##  schemes (but no other schemes) can use the "Access-Control-Allow-Origin"
+##  header to allow cross-origin requests. For example,
+##  https://source.example.com can make XMLHttpRequest requests on
+##  http://target.example.com if the http://target.example.com request returns
+##  an "Access-Control-Allow-Origin: https://source.example.com" response
+##  header.
+##
+##  Scripts in separate frames or iframes and hosted from the same protocol and
+##  domain suffix can execute cross-origin JavaScript if both pages set the
+##  document.domain value to the same domain suffix. For example,
+##  scheme://foo.example.com and scheme://bar.example.com can communicate using
+##  JavaScript if both domains set document.domain="example.com".
+##
+##  This function is used to allow access to origins that would otherwise
+##  violate the same-origin policy. Scripts hosted underneath the fully
+##  qualified |source_origin| URL (like http://www.example.com) will be allowed
+##  access to all resources hosted on the specified |target_protocol| and
+##  |target_domain|. If |target_domain| is non-NULL and
+##  |allow_target_subdomains| is false (0) only exact domain matches will be
+##  allowed. If |target_domain| contains a top- level domain component (like
+##  "example.com") and |allow_target_subdomains| is true (1) sub-domain matches
+##  will be allowed. If |target_domain| is NULL and |allow_target_subdomains| if
+##  true (1) all domains and IP addresses will be allowed.
+##
+##  This function cannot be used to bypass the restrictions on local or display
+##  isolated schemes. See the comments on CefRegisterCustomScheme for more
+##  information.
+##
+##  This function may be called on any thread. Returns false (0) if
+##  |source_origin| is invalid or the whitelist cannot be accessed.
+##
+proc cefAddCrossOriginWhitelistEntry*(sourceOrigin: ptr CefStringT;
+                                     targetProtocol: ptr CefStringT;
+                                     targetDomain: ptr CefStringT;
+                                     allowTargetSubdomains: cint): cint {.cdecl, raises: [],
+    importc: "cef_add_cross_origin_whitelist_entry".}
+##
+##  Remove an entry from the cross-origin access whitelist. Returns false (0) if
+##  |source_origin| is invalid or the whitelist cannot be accessed.
+##
+
+proc cefRemoveCrossOriginWhitelistEntry*(sourceOrigin: ptr CefStringT;
+                                        targetProtocol: ptr CefStringT;
+                                        targetDomain: ptr CefStringT;
+                                        allowTargetSubdomains: cint): cint {.cdecl, raises: [],
+    importc: "cef_remove_cross_origin_whitelist_entry".}
+##
+##  Remove all entries from the cross-origin access whitelist. Returns false (0)
+##  if the whitelist cannot be accessed.
+##
+
+proc cefClearCrossOriginWhitelist*(): cint {.cdecl, raises: [],
+    importc: "cef_clear_cross_origin_whitelist".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=855cfc2658839372bd1005d6bd70f57f6534723e$
+##
+##
+##  Combines specified |base_url| and |relative_url| into |resolved_url|.
+##  Returns false (0) if one of the URLs is NULL or invalid.
+##
+proc cefResolveUrl*(baseUrl: ptr CefStringT; relativeUrl: ptr CefStringT;
+                   resolvedUrl: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_resolve_url".}
+##
+##  Parse the specified |url| into its component parts. Returns false (0) if the
+##  URL is NULL or invalid.
+##
+
+proc cefParseUrl*(url: ptr CefStringT; parts: ptr CefUrlpartsT): cint {.cdecl, raises: [],
+    importc: "cef_parse_url".}
+##
+##  Creates a URL from the specified |parts|, which must contain a non-NULL spec
+##  or a non-NULL host and path (at a minimum), but not both. Returns false (0)
+##  if |parts| isn't initialized as described.
+##
+
+proc cefCreateUrl*(parts: ptr CefUrlpartsT; url: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_create_url".}
+##
+##  This is a convenience function for formatting a URL in a concise and human-
+##  friendly way to help users make security-related decisions (or in other
+##  circumstances when people need to distinguish sites, origins, or otherwise-
+##  simplified URLs from each other). Internationalized domain names (IDN) may
+##  be presented in Unicode if the conversion is considered safe. The returned
+##  value will (a) omit the path for standard schemes, excepting file and
+##  filesystem, and (b) omit the port if it is the default for the scheme. Do
+##  not use this for URLs which will be parsed or sent to other applications.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefFormatUrlForSecurityDisplay*(originUrl: ptr CefStringT): CefStringUserfreeT {.
+    cdecl, raises: [], importc: "cef_format_url_for_security_display".}
+##
+##  Returns the mime type for the specified file extension or an NULL string if
+##  unknown.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefGetMimeType*(extension: ptr CefStringT): CefStringUserfreeT {.cdecl, raises: [],
+    importc: "cef_get_mime_type".}
+##
+##  Get the extensions associated with the given mime type. This should be
+##  passed in lower case. There could be multiple extensions for a given mime
+##  type, like "html,htm" for "text/html", or "txt,text,html,..." for "text/*".
+##  Any existing elements in the provided vector will not be erased.
+##
+
+proc cefGetExtensionsForMimeType*(mimeType: ptr CefStringT;
+                                 extensions: CefStringListT) {.cdecl, raises: [],
+    importc: "cef_get_extensions_for_mime_type".}
+##
+##  Encodes |data| as a base64 string.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefBase64Encode*(data: pointer; dataSize: csize_t): CefStringUserfreeT {.cdecl, raises: [],
+    importc: "cef_base64_encode".}
+##
+##  Decodes the base64 encoded string |data|. The returned value will be NULL if
+##  the decoding fails.
+##
+
+proc cefBase64Decode*(data: ptr CefStringT): ptr CefBinaryValueT {.cdecl, raises: [],
+    importc: "cef_base64_decode".}
+##
+##  Escapes characters in |text| which are unsuitable for use as a query
+##  parameter value. Everything except alphanumerics and -_.!~*'() will be
+##  converted to "%XX". If |use_plus| is true (1) spaces will change to "+". The
+##  result is basically the same as encodeURIComponent in Javacript.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefUriencode*(text: ptr CefStringT; usePlus: cint): CefStringUserfreeT {.cdecl, raises: [],
+    importc: "cef_uriencode".}
+##
+##  Unescapes |text| and returns the result. Unescaping consists of looking for
+##  the exact pattern "%XX" where each X is a hex digit and converting to the
+##  character with the numerical value of those digits (e.g. "i%20=%203%3b"
+##  unescapes to "i = 3;"). If |convert_to_utf8| is true (1) this function will
+##  attempt to interpret the initial decoded result as UTF-8. If the result is
+##  convertable into UTF-8 it will be returned as converted. Otherwise the
+##  initial decoded result will be returned.  The |unescape_rule| parameter
+##  supports further customization the decoding process.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefUridecode*(text: ptr CefStringT; convertToUtf8: cint;
+                  unescapeRule: CefUriUnescapeRuleT): CefStringUserfreeT {.cdecl, raises: [],
+    importc: "cef_uridecode".}
+##
+##  Parses the specified |json_string| and returns a dictionary or list
+##  representation. If JSON parsing fails this function returns NULL.
+##
+
+proc cefParseJson*(jsonString: ptr CefStringT; options: CefJsonParserOptionsT): ptr CefValueT {.
+    cdecl, raises: [], importc: "cef_parse_json".}
+##
+##  Parses the specified UTF8-encoded |json| buffer of size |json_size| and
+##  returns a dictionary or list representation. If JSON parsing fails this
+##  function returns NULL.
+##
+
+proc cefParseJsonBuffer*(json: pointer; jsonSize: csize_t;
+                        options: CefJsonParserOptionsT): ptr CefValueT {.cdecl, raises: [],
+    importc: "cef_parse_json_buffer".}
+##
+##  Parses the specified |json_string| and returns a dictionary or list
+##  representation. If JSON parsing fails this function returns NULL and
+##  populates |error_msg_out| with a formatted error message.
+##
+
+proc cefParseJsonandReturnError*(jsonString: ptr CefStringT;
+                                options: CefJsonParserOptionsT;
+                                errorMsgOut: ptr CefStringT): ptr CefValueT {.cdecl, raises: [],
+    importc: "cef_parse_jsonand_return_error".}
+##
+##  Generates a JSON string from the specified root |node| which should be a
+##  dictionary or list value. Returns an NULL string on failure. This function
+##  requires exclusive access to |node| including any underlying data.
+##
+##  The resulting string must be freed by calling cef_string_userfree_free().
+
+proc cefWriteJson*(node: ptr CefValueT; options: CefJsonWriterOptionsT): CefStringUserfreeT {.
+    cdecl, raises: [], importc: "cef_write_json".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=f729014652b6b3a1abd9844129cce02a9ceda0af$
+##
+##
+##  Retrieve the path associated with the specified |key|. Returns true (1) on
+##  success. Can be called on any thread in the browser process.
+##
+proc cefGetPath*(key: CefPathKeyT; path: ptr CefStringT): cint {.cdecl, raises: [],
+    importc: "cef_get_path".}
+
+##  Copyright (c) 2026 Marshall A. Greenblatt. All rights reserved.
+##
+##  Redistribution and use in source and binary forms, with or without
+##  modification, are permitted provided that the following conditions are
+##  met:
+##
+##     * Redistributions of source code must retain the above copyright
+##  notice, this list of conditions and the following disclaimer.
+##     * Redistributions in binary form must reproduce the above
+##  copyright notice, this list of conditions and the following disclaimer
+##  in the documentation and/or other materials provided with the
+##  distribution.
+##     * Neither the name of Google Inc. nor the name Chromium Embedded
+##  Framework nor the names of its contributors may be used to endorse
+##  or promote products derived from this software without specific prior
+##  written permission.
+##
+##  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+##  "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+##  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+##  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+##  OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+##  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+##  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+##  DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+##  THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+##  (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+##  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+##
+##  ---------------------------------------------------------------------------
+##
+##  This file was generated by the CEF translator tool and should not edited
+##  by hand. See the translator.README.txt file in the tools directory for
+##  more information.
+##
+##  $hash=fda3b55235835896c2c6e388ab90f2829f22d10c$
+##
+##
+##  Launches the process specified via |command_line|. Returns true (1) upon
+##  success. Must be called on the browser process TID_PROCESS_LAUNCHER thread.
+##
+##  Unix-specific notes:
+##  - All file descriptors open in the parent process will be closed in the
+##    child process except for stdin, stdout, and stderr.
+##  - If the first argument on the command line does not contain a slash, PATH
+##    will be searched. (See man execvp.)
+##
+proc cefLaunchProcess*(commandLine: ptr CefCommandLineT): cint {.cdecl, raises: [],
+    importc: "cef_launch_process".}
+
+proc cefResourceBundleGetGlobal*(): ptr CefResourceBundleT {.cdecl, raises: [],
+    importc: "cef_resource_bundle_get_global"
+    .}
+
+proc cefServerCreate*(address: ptr CefStringT; port: Uint16T; backlog: cint;
+                     handler: ptr CefServerHandlerT) {.cdecl, raises: [],
+    importc: "cef_server_create".}
+##
+##  Implement this structure to handle HTTP server requests. A new thread will
+##  be created for each cef_server_t::CreateServer call (the "dedicated server
+##  thread"), and the functions of this structure will be called on that thread.
+##  It is therefore recommended to use a different cef_server_handler_t instance
+##  for each cef_server_t::CreateServer call to avoid thread safety issues in
+##  the cef_server_handler_t implementation.
+##
+##  NOTE: This struct is allocated client-side.
+##
+
+proc cefTaskManagerGet*(): ptr CefTaskManagerT {.cdecl, raises: [],
+    importc: "cef_task_manager_get".}
+
+proc cefBeginTracing*(categories: ptr CefStringT;
+                     callback: ptr CefCompletionCallbackT): cint {.cdecl, raises: [],
+    importc: "cef_begin_tracing".}
+##
+##  Stop tracing events on all processes.
+##
+##  This function will fail and return false (0) if a previous call to
+##  CefEndTracingAsync is already pending or if CefBeginTracing was not called.
+##
+##  |tracing_file| is the path at which tracing data will be written and
+##  |callback| is the callback that will be executed once all processes have
+##  sent their trace data. If |tracing_file| is NULL a new temporary file path
+##  will be used. If |callback| is NULL no trace data will be written.
+##
+##  This function must be called on the browser process UI thread.
+##
+
+proc cefEndTracing*(tracingFile: ptr CefStringT;
+                   callback: ptr CefEndTracingCallbackT): cint {.cdecl, raises: [],
+    importc: "cef_end_tracing".}
+##
+##  Returns the current system trace time or, if none is defined, the current
+##  high-res time. Can be used by clients to synchronize with the time
+##  information in trace events.
+##
+
+proc cefNowFromSystemTraceTime*(): Int64T {.cdecl, raises: [],
+    importc: "cef_now_from_system_trace_time".}
+
+proc cefWaitableEventCreate*(automaticReset: cint; initiallySignaled: cint): ptr CefWaitableEventT {.
+    cdecl, raises: [], importc: "cef_waitable_event_create"
+    .}
+
+proc cefXmlReaderCreate*(stream: ptr CefStreamReaderT;
+                        encodingType: CefXmlEncodingTypeT; uri: ptr CefStringT): ptr CefXmlReaderT {.
+    cdecl, raises: [], importc: "cef_xml_reader_create".}
+
+proc cefZipReaderCreate*(stream: ptr CefStreamReaderT): ptr CefZipReaderT {.cdecl, raises: [],
+    importc: "cef_zip_reader_create".}
 
 proc cefImageCreate*(): ptr CefImageT {.cdecl, raises: [], importc: "cef_image_create"
                                     .}

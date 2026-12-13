@@ -116,6 +116,21 @@ proc headerList(): seq[string] =
     "capi/cef_ssl_info_capi.h",
     "capi/cef_ssl_status_capi.h",
     "capi/cef_urlrequest_capi.h",
+    "capi/cef_component_updater_capi.h",
+    "capi/cef_crash_util_capi.h",
+    "capi/cef_file_util_capi.h",
+    "capi/cef_i18n_util_capi.h",
+    "capi/cef_origin_whitelist_capi.h",
+    "capi/cef_parser_capi.h",
+    "capi/cef_path_util_capi.h",
+    "capi/cef_process_util_capi.h",
+    "capi/cef_resource_bundle_capi.h",
+    "capi/cef_server_capi.h",
+    "capi/cef_task_manager_capi.h",
+    "capi/cef_trace_capi.h",
+    "capi/cef_waitable_event_capi.h",
+    "capi/cef_xml_reader_capi.h",
+    "capi/cef_zip_reader_capi.h",
     "capi/cef_accessibility_handler_capi.h",
     "capi/cef_devtools_message_observer_capi.h",
     "capi/cef_image_capi.h",
@@ -464,6 +479,239 @@ proc stripTypeImportc(text: string): string =
       inHeader = false
   result = outLines.join("\n")
 
+
+# --- Hand-extracted enums -------------------------------------------------
+# c2nim drops several enums wholesale (macro-generated bodies such as
+# cef_errorcode_t via NET_ERROR, and all of cef_types_input.h). These are
+# parsed directly from the pinned CEF headers at generation time and fed
+# through the same enum transform as c2nim output, so they stay correct
+# across regeneration.
+const HandEnums = [
+  ("internal/cef_types.h", "cef_errorcode_t", "CefErrorCodeT"),
+  ("internal/cef_types.h", "cef_window_open_disposition_t", "CefWindowOpenDispositionT"),
+  ("internal/cef_types.h", "cef_termination_status_t", "CefTerminationStatusT"),
+  ("internal/cef_types.h", "cef_postdataelement_type_t", "CefPostDataElementTypeT"),
+  ("internal/cef_types.h", "cef_channel_layout_t", "CefChannelLayoutT"),
+  ("internal/cef_types.h", "cef_chrome_page_action_icon_type_t", "CefChromePageActionIconTypeT"),
+  ("internal/cef_types.h", "cef_chrome_toolbar_button_type_t", "CefChromeToolbarButtonTypeT"),
+  ("internal/cef_types.h", "cef_task_type_t", "CefTaskTypeT"),
+  ("internal/cef_types.h", "cef_permission_request_types_t", "CefPermissionRequestTypesT"),
+  ("internal/cef_types_content_settings.h", "cef_content_setting_types_t", "CefContentSettingTypesT"),
+  ("internal/cef_types_content_settings.h", "cef_content_setting_values_t", "CefContentSettingValuesT"),
+  ("internal/cef_types_input.h", "cef_event_flags_t", "CefEventFlagsT"),
+  ("internal/cef_types_input.h", "cef_key_event_type_t", "CefKeyEventTypeT"),
+  ("internal/cef_types_input.h", "cef_mouse_button_type_t", "CefMouseButtonTypeT"),
+  ("internal/cef_types_input.h", "cef_pointer_type_t", "CefPointerTypeT"),
+  ("internal/cef_types_input.h", "cef_mouse_input_event_type_t", "CefMouseInputEventTypeT"),
+  ("internal/cef_types_input.h", "cef_gesture_input_event_type_t", "CefGestureInputEventTypeT"),
+  ("internal/cef_types_input.h", "cef_gesture_device_t", "CefGestureDeviceT"),
+  ("internal/cef_types_input.h", "cef_gesture_scroll_units_t", "CefGestureScrollUnitsT"),
+  ("internal/cef_types_input.h", "cef_wheel_event_phase_t", "CefWheelEventPhaseT"),
+  ("internal/cef_types_component.h", "cef_component_update_error_t", "CefComponentUpdateErrorT"),
+  ("internal/cef_types_component.h", "cef_component_update_priority_t", "CefComponentUpdatePriorityT"),
+  ("internal/cef_types_component.h", "cef_component_state_t", "CefComponentStateT"),
+]
+
+proc stripComments(text: string): string =
+  result = newStringOfCap(text.len)
+  var i = 0
+  var inStr = false
+  var inChar = false
+  while i < text.len:
+    let c = text[i]
+    if inStr:
+      result.add c
+      if c == '\\' and i + 1 < text.len:
+        inc i
+        result.add text[i]
+      elif c == '"':
+        inStr = false
+    elif inChar:
+      result.add c
+      if c == '\\' and i + 1 < text.len:
+        inc i
+        result.add text[i]
+      elif c == '\'':
+        inChar = false
+    elif c == '"':
+      inStr = true
+      result.add c
+    elif c == '\'':
+      inChar = true
+      result.add c
+    elif c == '/' and i + 1 < text.len and text[i + 1] == '/':
+      while i < text.len and text[i] != '\n':
+        inc i
+      continue
+    elif c == '/' and i + 1 < text.len and text[i + 1] == '*':
+      i += 2
+      while i + 1 < text.len and not (text[i] == '*' and text[i + 1] == '/'):
+        inc i
+      i += 2
+      continue
+    else:
+      result.add c
+    inc i
+
+proc evalCppCond(expr: string): bool =
+  ## Evaluate the small subset of preprocessor conditions found in CEF
+  ## enum bodies, for the pinned CEF 158 / host platform.
+  let e = expr.strip()
+  proc addedValue(inner: string): bool =
+    if inner.strip() == "CEF_EXPERIMENTAL":
+      return true
+    try:
+      return parseInt(inner.strip()) <= 15800
+    except ValueError:
+      return true
+  if e.startsWith("CEF_API_ADDED(") and e.endsWith(")"):
+    return addedValue(e[14 .. ^2])
+  if e.startsWith("!CEF_API_ADDED(") and e.endsWith(")"):
+    return not addedValue(e[15 .. ^2])
+  if e.startsWith("! CEF_API_ADDED(") and e.endsWith(")"):
+    return not addedValue(e[16 .. ^2])
+  if e.startsWith("!defined("):
+    return true
+  if e.startsWith("defined("):
+    let id = e[8 .. ^2]
+    when defined(linux):
+      return id in ["OS_LINUX", "__linux__"]
+    elif defined(windows):
+      return id in ["OS_WIN"]
+    elif defined(macosx):
+      return id in ["OS_MAC"]
+    else:
+      return false
+  true
+
+proc extractHandEnum(path: string; cTypeName: string;
+    nimTypeName: string; cefDir: string): string =
+  ## Parse `typedef enum { ... } cTypeName;` from a CEF header and render
+  ## it in the same entry format c2nim produces. Splices `#include`s
+  ## (for the NET_ERROR list) and evaluates CEF_API_ADDED guards.
+  if not fileExists(path):
+    return ""
+  let text = stripComments(readFile(path))
+  var body = ""
+  var searchFrom = 0
+  while true:
+    let start = text.find("typedef enum", searchFrom)
+    if start < 0: break
+    let openBrace = text.find('{', start)
+    if openBrace < 0: break
+    var depth = 0
+    var j = openBrace
+    while j < text.len:
+      if text[j] == '{': inc depth
+      elif text[j] == '}':
+        dec depth
+        if depth == 0: break
+      inc j
+    if j >= text.len: break
+    var k = j + 1
+    while k < text.len and text[k] in {' ', '\t', '\n', '\r'}: inc k
+    let nameStart = k
+    while k < text.len and (text[k].isAlphaAscii or text[k].isDigit or text[k] == '_'):
+      inc k
+    if text[nameStart ..< k] == cTypeName:
+      body = text[openBrace + 1 ..< j]
+      break
+    searchFrom = j + 1
+  if body.len == 0:
+    return ""
+
+  type PpFrame = object
+    parentActive: bool
+    taken: bool
+    active: bool
+  var stack: seq[PpFrame]
+  proc allActive(): bool =
+    for fr in stack:
+      if not fr.active: return false
+    true
+  var filtered: seq[string]
+  proc processLines(lines: seq[string]) =
+    for line in lines:
+      let stripped = line.strip()
+      if stripped.startsWith("#include"):
+        let q1 = line.find('"')
+        if q1 >= 0:
+          let q2 = line.find('"', q1 + 1)
+          let incFull = cefDir / line[q1 + 1 ..< q2]
+          if fileExists(incFull):
+            processLines(stripComments(readFile(incFull)).splitLines())
+        continue
+      if stripped.startsWith("#if") and not stripped.startsWith("#ifdef") and
+          not stripped.startsWith("#ifndef"):
+        let parent = allActive()
+        let cond = evalCppCond(stripped[3 .. ^1])
+        stack.add PpFrame(parentActive: parent, taken: parent and cond,
+          active: parent and cond)
+        continue
+      if stripped.startsWith("#ifdef") or stripped.startsWith("#ifndef"):
+        let parent = allActive()
+        let on = stripped.startsWith("#ifdef")
+        stack.add PpFrame(parentActive: parent, taken: parent and on,
+          active: parent and on)
+        continue
+      if stripped.startsWith("#elif"):
+        if stack.len > 0:
+          let cond = evalCppCond(stripped[5 .. ^1])
+          stack[^1].active = stack[^1].parentActive and not stack[^1].taken and cond
+          if stack[^1].active: stack[^1].taken = true
+        continue
+      if stripped == "#else":
+        if stack.len > 0:
+          stack[^1].active = stack[^1].parentActive and not stack[^1].taken
+          stack[^1].taken = true
+        continue
+      if stripped.startsWith("#endif"):
+        if stack.len > 0: discard stack.pop()
+        continue
+      if stripped.startsWith("#"):
+        continue
+      if allActive():
+        filtered.add line
+  processLines(body.splitLines())
+
+  var joined = filtered.join("\n")
+  # Expand NET_ERROR(label, value) -> ERR_label = value
+  while true:
+    let mi = joined.find("NET_ERROR(")
+    if mi < 0: break
+    let closeP = joined.find(')', mi)
+    if closeP < 0: break
+    let inner = joined[mi + 10 ..< closeP]
+    let comma = inner.find(',')
+    if comma < 0: break
+    let label = inner[0 ..< comma].strip()
+    let value = inner[comma + 1 .. ^1].strip()
+    joined = joined[0 ..< mi] & "ERR_" & label & " = " & value & "," &
+      joined[closeP + 1 .. ^1]
+
+  var members: seq[string]
+  for tokRaw in joined.split(','):
+    let tok = tokRaw.strip()
+    if tok.len == 0: continue
+    var i = 0
+    let nameStart = i
+    while i < tok.len and (tok[i].isAlphaAscii or tok[i].isDigit or tok[i] == '_'):
+      inc i
+    if i == nameStart: continue
+    let mName = tok[nameStart ..< i]
+    var rest = tok[i .. ^1].strip()
+    if rest.len == 0:
+      members.add mName
+    elif rest.startsWith("="):
+      members.add mName & " = " & rest[1 .. ^1].strip()
+    else:
+      continue
+  if members.len == 0:
+    return ""
+  result = "  " & nimTypeName & "* {.size: sizeof(cint).} = enum\n"
+  for idx, m in members:
+    result.add "    " & m & (if idx < members.len - 1: ",\n" else: "\n")
+
 when isMainModule:
   let rootDir = parentDir(parentDir(paramStr(0).absolutePath))
   var cefDir = getEnv("CEF_DIR")
@@ -748,6 +996,119 @@ when isMainModule:
       of bkSkip:
         discard
 
+  # ---- collect struct info for layout verification ----
+  type StructInfo = object
+    nimName: string
+    cName: string
+    fields: seq[tuple[nimField: string, cField: string]]
+  var structInfos: seq[StructInfo]
+  proc camelToSnake(name: string): string =
+    result = ""
+    for idx, ch in name:
+      if ch.isUpperAscii and idx > 0 and not result.endsWith("_"):
+        result.add "_"
+      result.add ch.toLowerAscii
+  let handStructNames = ["CefMouseInputEventT", "CefGestureInputEventT",
+    "CefKeyboardInputEventT", "CefInputEventContextT", "CefWheelInputEventT"]
+  for entry in typeEntries:
+    let entryLines = entry.splitLines()
+    var nimName = ""
+    var headerText = ""
+    var headerEndIdx = -1
+    for idx, ln in entryLines:
+      if nimName.len == 0 and isEntryStart(ln):
+        nimName = entryName(ln)
+      if nimName.len > 0:
+        headerText.add ln & "\n"
+        if ln.contains("= object"):
+          headerEndIdx = idx
+          break
+    if nimName.len == 0 or headerEndIdx < 0:
+      continue
+    let impPos = headerText.find("importc: \"")
+    if impPos < 0:
+      continue
+    let q1 = headerText.find('"', impPos)
+    let q2 = if q1 >= 0: headerText.find('"', q1 + 1) else: -1
+    if q1 < 0 or q2 <= q1:
+      continue
+    let cName = headerText[q1 + 1 ..< q2]
+    var fields: seq[tuple[nimField: string, cField: string]]
+    for ln in entryLines[headerEndIdx + 1 .. ^1]:
+      if isEntryStart(ln):
+        break
+      let stripped = ln.strip()
+      if stripped.startsWith("#") or stripped.len == 0:
+        continue
+      let (fName, afterIdx) = (block:
+        var i = 0
+        while i < ln.len and ln[i] == ' ': inc i
+        let st = i
+        while i < ln.len and (ln[i].isAlphaAscii or ln[i].isDigit or ln[i] == '_'):
+          inc i
+        (ln[st ..< i], i))
+      if fName.len == 0:
+        continue
+      var k = afterIdx
+      while k < ln.len and ln[k] == ' ': inc k
+      if k >= ln.len or ln[k] != '*':
+        continue
+      let impF = ln.find("importc: \"")
+      if impF >= 0:
+        let fq1 = ln.find('"', impF)
+        let fq2 = if fq1 >= 0: ln.find('"', fq1 + 1) else: -1
+        if fq1 >= 0 and fq2 > fq1:
+          fields.add (fName, ln[fq1 + 1 ..< fq2])
+      elif nimName in handStructNames:
+        fields.add (fName, camelToSnake(fName))
+    structInfos.add StructInfo(nimName: nimName, cName: cName, fields: fields)
+  # Hand-transcribed structs from PreludeImplTypes (c2nim ignores
+  # cef_types_input.h wholesale): parse them from the prelude text.
+  for impl in PreludeImplTypes:
+    let implLines = impl.splitLines()
+    if implLines.len == 0:
+      continue
+    let first = implLines[0]
+    let impPos = first.find("importc: \"")
+    if impPos < 0:
+      continue
+    let q1 = first.find('"', impPos)
+    let q2 = if q1 >= 0: first.find('"', q1 + 1) else: -1
+    if q1 < 0 or q2 <= q1:
+      continue
+    let cName = first[q1 + 1 ..< q2]
+    let nimName = entryName(first)
+    if nimName notin handStructNames:
+      continue
+    var fields: seq[tuple[nimField: string, cField: string]]
+    for ln in implLines[1 .. ^1]:
+      let stripped = ln.strip().replace("`", "")
+      if stripped.len == 0:
+        continue
+      var i = 0
+      while i < stripped.len and (stripped[i].isAlphaAscii or
+          stripped[i].isDigit or stripped[i] == '_'):
+        inc i
+      if i == 0:
+        continue
+      let fName = stripped[0 ..< i]
+      if i < stripped.len and stripped[i] == '*':
+        fields.add (fName, camelToSnake(fName))
+    structInfos.add StructInfo(nimName: nimName, cName: cName, fields: fields)
+
+  # ---- hand-extracted enums c2nim drops ----
+  for (relPath, cTypeName, nimTypeName) in HandEnums:
+    if nimTypeName in seenTypes:
+      continue
+    let handEntry = extractHandEnum(cefDir / "include" / relPath, cTypeName,
+      nimTypeName, cefDir)
+    if handEntry.len > 0:
+      seenTypes.incl nimTypeName
+      typeEntries.insert(handEntry, 0)
+      echo "  hand enum ", nimTypeName
+    else:
+      echo "nim-cef: warning: hand enum ", cTypeName, " not found in ", relPath
+
   # ---- fix enum value references with mismatched casing ----
   # c2nim sometimes emits e.g. `LOGSEVERITY_DEBUG = logseverity_Verbose`
   # where the referenced member was generated with different casing.
@@ -992,10 +1353,29 @@ when isMainModule:
   let outPath = rootDir / "cef" / "raw" / "cef_all.nim"
   writeFile(outPath, outp)
 
-  # Emit tests/layout_expected.nim from the C layout probe, when a C
-  # compiler is available. Failure to compile the probe is not fatal to
-  # generation (the previous expectations file is kept), but is reported.
+  # Emit tests/layout_expected.nim + tests/layout_offsets.nim from a
+  # generated C probe covering every bound struct and field. On probe
+  # failure the previous expectations are kept.
   block:
+    var probeSrc = "/* Generated by tools/generate_bindings.nim; do not edit. */\n"
+    probeSrc.add "#include <stdio.h>\n#include <stddef.h>\n"
+    for rel in headers:
+      probeSrc.add "#include \"" & "include/" & rel & "\"\n"
+    probeSrc.add "#define P(name) printf(\"%s %zu\\n\", #name, sizeof(name))\n"
+    probeSrc.add "#define O(type, field) printf(\"%s.%s %zu\\n\", #type, #field, offsetof(type, field))\n"
+    probeSrc.add "int main(void) {\n"
+    for info in structInfos:
+      probeSrc.add "  P(" & info.cName & ");\n"
+      for f in info.fields:
+        probeSrc.add "  O(" & info.cName & ", " & f.cField & ");\n"
+    probeSrc.add "  return 0;\n}\n"
+    let probePath = rootDir / "tools" / "layout_probe.c"
+    writeFile(probePath, probeSrc)
+    let stubPath = rootDir / "tests" / "layout_offsets.nim"
+    if not fileExists(stubPath):
+      writeFile(stubPath,
+        "## Generated by tools/generate_bindings.nim; do not edit.\\n")
+
     var cc = findExe("gcc")
     if cc.len == 0: cc = findExe("clang")
     if cc.len == 0: cc = findExe("cc")
@@ -1003,9 +1383,8 @@ when isMainModule:
       echo "nim-cef: no C compiler found; keeping existing layout expectations"
     else:
       let probeBin = stageDir / "layout_probe"
-      let probeSrc = rootDir / "tools" / "layout_probe.c"
       let crc = execCmd(cc.quoteShell & " -I" & cefDir.quoteShell & " " &
-        probeSrc.quoteShell & " -o " & probeBin.quoteShell & " 2>/dev/null")
+        probePath.quoteShell & " -o " & probeBin.quoteShell & " 2>/dev/null")
       if crc != 0:
         echo "nim-cef: layout probe compilation failed; keeping existing expectations"
       else:
@@ -1013,18 +1392,57 @@ when isMainModule:
         if prc != 0:
           echo "nim-cef: layout probe execution failed; keeping existing expectations"
         else:
+          var sizes: seq[tuple[name: string, size: string]]
+          var offsets: seq[tuple[name: string, off: string]]
+          for ln in probeOut.splitLines():
+            let parts = ln.strip().splitWhitespace()
+            if parts.len != 2: continue
+            if '.' in parts[0]:
+              offsets.add (parts[0], parts[1])
+            else:
+              sizes.add (parts[0], parts[1])
           var exp = "## Generated by tools/generate_bindings.nim from tools/layout_probe.c\n"
           exp.add "## Do not edit by hand; regenerate with `nimble generate`.\n\n"
           exp.add "const LayoutSizes* = [\n"
-          for ln in probeOut.splitLines():
-            let parts = ln.strip().splitWhitespace()
-            if parts.len == 2:
-              exp.add "  (\"" & parts[0] & "\", " & parts[1] & "),\n"
+          for (nm, sz) in sizes:
+            exp.add "  (\"" & nm & "\", " & sz & "),\n"
           exp.add "]\n"
           let expPath = rootDir / "tests" / "layout_expected.nim"
           createDir(parentDir(expPath))
           writeFile(expPath, exp)
-          echo "nim-cef: wrote ", expPath
+          echo "nim-cef: wrote ", expPath, " (", sizes.len, " structs)"
+
+          var offs = "## Generated by tools/generate_bindings.nim; do not edit.\n\n"
+          offs.add "import std/macros\n\n"
+          offs.add "## Included by tests/t_layout.nim (which imports cef_all).\n\n"
+          offs.add "macro checkSize*(T: typedesc; cName: untyped; expected: untyped): untyped =\n"
+          offs.add "  result = quote do:\n"
+          offs.add "    doAssert sizeof(`T`) == `expected`,\n"
+          offs.add "      `cName` & \": Nim sizeof=\" & $sizeof(`T`) & \" C sizeof=\" & $`expected`\n\n"
+          offs.add "macro checkField*(T: typedesc; fld: untyped; cName: untyped; expected: untyped): untyped =\n"
+          offs.add "  result = quote do:\n"
+          offs.add "    block:\n"
+          offs.add "      var obj: `T`\n"
+          offs.add "      let off = cast[int](addr obj.`fld`) - cast[int](addr obj)\n"
+          offs.add "      doAssert off == `expected`,\n"
+          offs.add "        `cName` & \": Nim offset=\" & $off & \" C offset=\" & $`expected`\n\n"
+          var offByName = initTable[string, string]()
+          for (nm, off) in offsets:
+            offByName[nm] = off
+          for info in structInfos:
+            for (nm, sz) in sizes:
+              if nm == info.cName:
+                offs.add "checkSize(" & info.nimName & ", \"" & info.cName & "\", " & sz & ")\n"
+                break
+            for f in info.fields:
+              let key = info.cName & "." & f.cField
+              if key in offByName:
+                offs.add "checkField(" & info.nimName & ", `" & f.nimField &
+                  "`, \"" & key & "\", " & offByName[key] & ")\n"
+          offs.add "\necho \"t_layout: generated size/offset checks passed\"\n"
+          let offPath = rootDir / "tests" / "layout_offsets.nim"
+          writeFile(offPath, offs)
+          echo "nim-cef: wrote ", offPath, " (", offsets.len, " fields)"
   if getEnv("NIMCEF_KEEP_STAGE") != "1":
     removeDir(stageDir)
   else:
