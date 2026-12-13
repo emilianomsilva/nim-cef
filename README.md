@@ -5,22 +5,43 @@ generated from CEF's C API. Clean-room successor to the unmaintained
 nimCEF (CEF3/Chromium 54 era): the raw layer is regenerated from a pinned
 modern CEF distribution, and the safe layer is designed for Nim 2.x.
 
-**Status:** bindings + bridge milestone complete. The raw C API layer
+**Status:** 0.1.0 — feature-complete for the pinned CEF
+**158.0.7+g8900448+chromium-158.0.8127.108**. The raw C API layer
 compiles strict-clean; **all 197 bound struct sizes and 1766 field
-offsets** match the C headers (generated layout probe, see below). The
-string core is tested and the pure-Nim JS bridge
-(`cef/core/bridge.nim`) round-trips queries and push events, both
-covered by `nimble smoke_bridge`. `examples/cefsimple_minimal.nim`
-(port of upstream's `cefsimple_capi` Views example) additionally
-exercises, behind switches: dual request contexts in one window
-(`--two-contexts`), staged downloads (`--download-test`), permission
-denial (`--permission-test`), synthetic keyboard events
-(`--keyboard-test`), and a custom `nimtest://` scheme handler
-(`--scheme-test`) — all verified working with graceful shutdown
-(`--quit-after-ms`). CEF **158.0.7+g8900448+chromium-158.0.8127.108**
-is pinned; Linux x86_64 is verified, other platforms are wired up but
-not yet exercised. The Artyplexer multiplexer will be built on this
-library later.
+offsets** match the C headers (generated layout probe, see below).
+Verified on Linux x86_64 with `nimble test` plus a 22-case runtime
+smoke suite (`nimble smoke_bridge`): bridge queries/push events,
+dual request contexts, downloads, permission denial, keyboard
+events, custom scheme handlers, context menus, find, JS dialogs,
+cookies, print-to-PDF, media router, DevTools, accessibility,
+directory-serving `filescheme://` resources, and OSR-mode drag /
+print-dialog / accessibility handlers — all with graceful shutdown.
+Windows/macOS distributions are wired up (download + staging) but
+not yet exercised. Known upstream/CEF-158 limitations are
+dispositioned under "Upstream-removed / mode-specific APIs" below.
+The Artyplexer multiplexer will be built on this library later.
+
+## Installation
+
+As a library (Nimble package name `cefnim`; the repository is
+`nim-cef` because Nimble forbids `-` in package names):
+
+```sh
+nimble install cefnim
+```
+
+and in your app's `.nimble` file: `requires "cefnim >= 0.1.0"`. Your
+app must still provide the CEF binary itself (include/link flags and
+a staged runtime directory — see "Quickstart" and
+`tools/stage_runtime.nim`).
+
+From source (needed to run the bundled example/tests, which also
+fetch the pinned CEF binary):
+
+```sh
+git clone https://github.com/emilianomsilva/nim-cef
+cd nim-cef
+```
 
 ## Quickstart
 
@@ -29,7 +50,7 @@ Requires Nim ≥ 2.0 and a C compiler.
 ```sh
 nimble download_cef   # fetch + verify + extract the pinned CEF distribution into vendor/
 nimble test           # layout + string tests (strict mode, see below)
-nimble smoke_bridge   # bridge round-trip + event + clean shutdown (needs a display)
+nimble smoke_bridge   # 22-case runtime smoke suite (needs a display)
 nim c -r examples/cefsimple_minimal.nim --url=https://example.com --quit-after-ms=3000
 ```
 
@@ -60,8 +81,9 @@ code (or the generator, for generated code), don't suppress.
 | `cef/raw/cef_all.nim` | Generated raw bindings: every CEF C API type/proc for the pinned version, amalgamated into one module with unified type section. **Do not edit by hand.** |
 | `cef/core/strings.nim` | RAII `CefString` (UTF-16) wrapper + userfree helpers |
 | `cef/core/resource_manager.nim` | Directory-serving scheme factory + stream-backed resource handler (the `CefResourceManager`/`CefStreamResourceHandler` equivalents) |
+| `cef/core/bridge.nim` | Pure-Nim JS bridge over `CefV8Handler` + `CefProcessMessage` (the `CefMessageRouter` equivalent) |
 | `tools/stage_runtime.nim` | Stages a flat runnable app directory (exe + libcef + resources) |
-| `cef/core/refs.nim` | Refcount helpers (`addRef`/`releaseRef`/`baseOf`) |
+| `cef/core/refs.nim` | Refcount helpers (`addRef`/`releaseRef`/`baseOf`), `OwnedRef[T]` shared-ownership handle, UI-thread assertions, ownership conventions |
 | `cef.nim` | Aggregate module: `import cef` re-exports raw + core |
 | `tools/generate_bindings.nim` | Regenerates `cef/raw/cef_all.nim` with c2nim + fixup pipeline |
 | `tools/layout_probe.c` | C probe printing `sizeof()` for bound structs |
@@ -69,7 +91,7 @@ code (or the generator, for generated code), don't suppress.
 | `tools/cef_versions.json` | Pinned versions + SHA-1s per platform |
 | `tests/t_layout.nim` + generated `layout_offsets.nim` | Asserts Nim `sizeof()`/field offsets == C for every bound struct/field |
 | `tests/t_strings.nim` | Exercises the string core against libcef |
-| `examples/cefsimple_minimal.nim` | Views window + BrowserView demo (graceful `--quit-after-ms`) |
+| `examples/cefsimple_minimal.nim` | Views window + BrowserView demo with switch-gated smoke modes (bridge, downloads, cookies, print, OSR, …; graceful `--quit-after-ms`) |
 
 ## How the bindings are generated
 
