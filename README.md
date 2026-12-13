@@ -6,16 +6,21 @@ nimCEF (CEF3/Chromium 54 era): the raw layer is regenerated from a pinned
 modern CEF distribution, and the safe layer is designed for Nim 2.x.
 
 **Status:** bindings + bridge milestone complete. The raw C API layer
-compiles strict-clean, all 70 verified struct sizes match the C
-headers, the string core is tested, the pure-Nim JS bridge
-(`cef/core/bridge.nim`) round-trips queries and push events, and
-`examples/cefsimple_minimal.nim` (a port of upstream's `cefsimple_capi`
-Views example) loads real pages, answers bridge queries
-(`--bridge-test`), pushes bridge events (`--bridge-event-test`), and
-shuts down gracefully (`--quit-after-ms`). CEF
-**158.0.7+g8900448+chromium-158.0.8127.108** is pinned; Linux x86_64 is
-verified, other platforms are wired up but not yet exercised. The
-Artyplexer multiplexer will be built on this library later.
+compiles strict-clean; **all 197 bound struct sizes and 1766 field
+offsets** match the C headers (generated layout probe, see below). The
+string core is tested and the pure-Nim JS bridge
+(`cef/core/bridge.nim`) round-trips queries and push events, both
+covered by `nimble smoke_bridge`. `examples/cefsimple_minimal.nim`
+(port of upstream's `cefsimple_capi` Views example) additionally
+exercises, behind switches: dual request contexts in one window
+(`--two-contexts`), staged downloads (`--download-test`), permission
+denial (`--permission-test`), synthetic keyboard events
+(`--keyboard-test`), and a custom `nimtest://` scheme handler
+(`--scheme-test`) — all verified working with graceful shutdown
+(`--quit-after-ms`). CEF **158.0.7+g8900448+chromium-158.0.8127.108**
+is pinned; Linux x86_64 is verified, other platforms are wired up but
+not yet exercised. The Artyplexer multiplexer will be built on this
+library later.
 
 ## Quickstart
 
@@ -60,7 +65,7 @@ code (or the generator, for generated code), don't suppress.
 | `tools/layout_probe.c` | C probe printing `sizeof()` for bound structs |
 | `tools/download_cef.nim` | Downloads/verifies/extracts the pinned CEF distribution |
 | `tools/cef_versions.json` | Pinned versions + SHA-1s per platform |
-| `tests/t_layout.nim` | Asserts Nim `sizeof()` == C `sizeof()` for 70 structs |
+| `tests/t_layout.nim` + generated `layout_offsets.nim` | Asserts Nim `sizeof()`/field offsets == C for every bound struct/field |
 | `tests/t_strings.nim` | Exercises the string core against libcef |
 | `examples/cefsimple_minimal.nim` | Views window + BrowserView demo (graceful `--quit-after-ms`) |
 
@@ -127,6 +132,23 @@ generator's fixup pipeline (never by editing generated output).
   `cef_v8_value_create_function` must **not** be released in
   `OnContextCreated` (doing so hangs the renderer; one ref per
   context is leaked and reclaimed with the context).
+- **Resource/scheme handlers run on CEF's IO thread** — a foreign
+  thread with no Nim GC registration. No GC allocations there: use
+  libc `malloc` buffers and compile-time constants (see the scheme
+  handler in the example; `allocShared0` and GC string assignment
+  there segfault). Factory `create` params are *borrowed* — releasing
+  them corrupts the in-flight navigation.
+- **Custom-scheme registration must happen in all processes**
+  identically (registrar callback), but command-line switches are not
+  propagated reliably to subprocess argv — register unconditionally
+  and gate the *factory* instead.
+- **Multiple BrowserViews per window:** only one Chrome-style
+  BrowserView is allowed per window; additional views must use Alloy
+  runtime style. Create extra views (especially with custom request
+  contexts) after the first browser has loaded — creating them during
+  `OnContextInitialized`/`OnWindowCreated` deadlocks in CEF 158.
+  Layout whole windows with `CefPanel::SetToBoxLayout` +
+  `defaultFlex` rather than per-view flex calls.
 - Known issue (upstream/environmental): when several CEF instances
   run in parallel and terminate at roughly the same time, their
   subprocesses print `*** stack smashing detected ***` twice each
