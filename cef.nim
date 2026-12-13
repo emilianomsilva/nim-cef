@@ -16,3 +16,6 @@ export refs
 
 import cef/core/bridge
 export bridge
+
+import cef/core/resource_manager
+export resource_manager
