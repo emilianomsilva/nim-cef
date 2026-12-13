@@ -2,7 +2,9 @@
 # Builds the example and verifies, in order: normal load + graceful
 # shutdown, the JS bridge round-trip, bridge push events, dual
 # request contexts, staged downloads, permission denial, keyboard
-# events, and the nimtest:// scheme handler.
+# events, the nimtest:// scheme handler, context menu, find, JS
+# dialogs, cookies, print-to-PDF, media router, devtools, and
+# accessibility state.
 # Requires a display (X11/Wayland) or Xvfb. Each run uses
 # --quit-after-ms for deterministic graceful shutdown.
 set -u
@@ -49,5 +51,20 @@ fi
 run_case "permission" "perm-denied" --permission-test --url=https://example.com
 run_case "keyboard" "key event" --keyboard-test
 run_case "scheme" "scheme-ok" --scheme-test
+run_case "contextmenu" "context menu: link=" --contextmenu-test
+run_case "find" "find count=" --find-test
+run_case "jsdialog" "jsdialog-done" --jsdialog-test
+run_case "cookie" "smoke=crumb" --cookie-test
+run_case "print" "pdf print finished:" --print-test
+if [ -s build/print-smoke.pdf ]; then
+  echo "ok: print-to-pdf file"
+else
+  echo "FAIL: print-to-pdf file missing/empty"
+  fail=1
+fi
+run_case "mediarouter" "media sinks=" --mediarouter-test
+run_case "devtools" "devtools message:" --devtools-test
+run_case "a11y" "accessibility enabled" --a11y-test
+run_case "filescheme" "from-file" --filescheme-test
 
 exit $fail

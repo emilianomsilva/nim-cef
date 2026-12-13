@@ -59,6 +59,8 @@ code (or the generator, for generated code), don't suppress.
 | --- | --- |
 | `cef/raw/cef_all.nim` | Generated raw bindings: every CEF C API type/proc for the pinned version, amalgamated into one module with unified type section. **Do not edit by hand.** |
 | `cef/core/strings.nim` | RAII `CefString` (UTF-16) wrapper + userfree helpers |
+| `cef/core/resource_manager.nim` | Directory-serving scheme factory + stream-backed resource handler (the `CefResourceManager`/`CefStreamResourceHandler` equivalents) |
+| `tools/stage_runtime.nim` | Stages a flat runnable app directory (exe + libcef + resources) |
 | `cef/core/refs.nim` | Refcount helpers (`addRef`/`releaseRef`/`baseOf`) |
 | `cef.nim` | Aggregate module: `import cef` re-exports raw + core |
 | `tools/generate_bindings.nim` | Regenerates `cef/raw/cef_all.nim` with c2nim + fixup pipeline |
@@ -149,15 +151,17 @@ generator's fixup pipeline (never by editing generated output).
   `OnContextInitialized`/`OnWindowCreated` deadlocks in CEF 158.
   Layout whole windows with `CefPanel::SetToBoxLayout` +
   `defaultFlex` rather than per-view flex calls.
-- Known issue (upstream/environmental): when several CEF instances
-  run in parallel and terminate at roughly the same time, their
-  subprocesses print `*** stack smashing detected ***` twice each
-  (main processes still exit 0). Reproduced identically with
-  upstream's C `cefsimple_capi` built against the same distribution,
-  and never observed in 30+ single-instance runs; graceful close
-  (`closeBrowser` with `force=0`, as the example's quit task does)
-  reduces it. Not caused by these bindings — do not chase it in
-  application code.
+- **Disable the zygote** (`--no-zygote`, appended by the example's
+  `OnBeforeCommandLineProcessing`): with the zygote enabled, several
+  CEF instances terminating in parallel deterministically produced
+  `*** stack smashing detected ***` reports from subprocesses
+  (4/4 instances, twice each; 0/4 with `--no-zygote`, across
+  repeated batches, and also reproduced with upstream's C
+  `cefsimple_capi`). Zygote children are forked from the browser
+  process mid-initialization, inheriting its stack/runtime state;
+  exec'ing subprocesses directly (still sandboxed) avoids it at a
+  small startup cost. If you fork this library's apps, keep the
+  switch unless you have a reason not to.
 
 ## License
 
