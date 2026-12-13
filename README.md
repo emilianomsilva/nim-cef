@@ -206,10 +206,23 @@ Verified against the pinned CEF 158 headers and at runtime:
   traps in CEF 158 — cancel instead. Even with a valid default CUPS
   printer and a named device, Chromium's OOP print worker fails
   rendering the job (`print_job_worker_oop.cc: kFailed`) before CEF
-  ever invokes `OnPrintJob` (tried dpi 100/300, empty/named device,
-  sandbox off, fresh vs. CEF-provided settings). `PrintToPdf` works
-  in both modes (verified PDF + completion callback) and remains
-  the supported programmatic path.
+  ever invokes `OnPrintJob`. This is upstream/CEF-service behavior,
+  not a bindings issue — verified three ways: (1) a minimal pure-C
+  client against the same distribution (same OSR flow, same
+  settings, `no_sandbox=1`) reproduces the identical sequence and
+  `kFailed`; (2) syscall tracing shows the print backend service
+  process successfully enumerates the printer via CUPS
+  (Get-Printer-Attributes response contains the printer with
+  correct Letter media caps), then fails `RenderPrintedDocument`
+  instantly without ever fetching the PPD — across dpi 100/300/600,
+  empty/named device, sandbox on/off, inset/full-bleed printable
+  area, gray/color, collate on/off, duplex simplex/unknown, and
+  fresh vs. CEF-provided settings (the latter segfaults);
+  (3) with the zygote enabled the service process instead dies with
+  `*** stack smashing detected ***` (the known zygote issue;
+  `--no-zygote` avoids the crash but rendering still fails).
+  `PrintToPdf` works in both modes (verified PDF + completion
+  callback) and remains the supported programmatic path.
 
 ## License
 
