@@ -93,6 +93,11 @@ type
     refCount: int
     stage: cint
 
+  PrintDialogTaskObj = object
+    task: CefTaskT
+    refCount: int
+    callback: ptr CefPrintDialogCallbackT
+
   DownloadHandlerObj = object
     handler: CefDownloadHandlerT
     refCount: int
@@ -643,13 +648,18 @@ proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
   if gPrintTest and frame.isMain(frame) != 0:
     let host = browser.getHost(browser)
     if host != nil:
-      var pdfPath = initCefStringOrEmpty("build/print-smoke.pdf")
-      let pdfCb = pdfPrintCallbackCreate()
-      var pdfSettings: CefPdfPrintSettingsT
-      pdfSettings.size = sizeof(CefPdfPrintSettingsT).csize_t
-      host.printToPdf(host, pdfPath.unsafePtr(), addr pdfSettings,
-        addr pdfCb.callback)
-      host.print(host)
+      if gOsrTest:
+        # OSR: host.print() alone so the dialog/job handler path is
+        # exercised without a preceding printToPdf.
+        host.print(host)
+      else:
+        var pdfPath = initCefStringOrEmpty("build/print-smoke.pdf")
+        let pdfCb = pdfPrintCallbackCreate()
+        var pdfSettings: CefPdfPrintSettingsT
+        pdfSettings.size = sizeof(CefPdfPrintSettingsT).csize_t
+        host.printToPdf(host, pdfPath.unsafePtr(), addr pdfSettings,
+          addr pdfCb.callback)
+        host.print(host)
       discard releaseRef(baseOf(host))
   if gDevtoolsTest and frame.isMain(frame) != 0:
     let host = browser.getHost(browser)
@@ -1203,25 +1213,100 @@ proc printOnPrintStart(self: ptr CefPrintHandlerT;
   echo "[cefsimple] print start"
   discard releaseRef(baseOf(browser))
 
+proc populateDefaultPrintSettings(settings: ptr CefPrintSettingsT) {.
+    raises: [].} =
+  ## CEF 158 supplies blank defaults (empty device, dpi=0); the client
+  ## must populate them or Chromium aborts with "selected printer is
+  ## not available" before ever showing a dialog.
+  let device = getEnv("NIM_CEF_PRINT_DEVICE")
+  if device.len > 0:
+    var devName = initCefStringOrEmpty(device)
+    settings.setDeviceName(settings, devName.unsafePtr())
+  settings.setSelectionOnly(settings, 0)
+  settings.setOrientation(settings, 0)
+  settings.setColorModel(settings, COLOR_MODEL_COLOR)
+  settings.setCopies(settings, 1)
+  settings.setCollate(settings, 1)
+  settings.setDpi(settings, 100)
+  settings.setDuplexMode(settings, DUPLEX_MODE_SIMPLEX)
+  var physicalSize: CefSizeT
+  physicalSize.width = 850
+  physicalSize.height = 1100
+  var printableArea: CefRectT
+  printableArea.x = 25
+  printableArea.y = 25
+  printableArea.width = 800
+  printableArea.height = 1050
+  settings.setPrinterPrintableArea(settings, addr physicalSize,
+    addr printableArea, 0)
+
 proc printOnPrintSettings(self: ptr CefPrintHandlerT;
     browser: ptr CefBrowserT; settings: ptr CefPrintSettingsT;
     getDefaults: cint) {.cdecl, raises: [].} =
   discard self
   echo "[cefsimple] print settings getDefaults=", getDefaults
   if getDefaults != 0:
-    # CEF 158 C API has no SetDefaults; populate the basics CEF leaves
-    # unset by default so the print job can proceed.
-    settings.setOrientation(settings, 0)
+    populateDefaultPrintSettings(settings)
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(settings))
+
+proc printDialogTaskExecute(self: ptr CefTaskT) {.cdecl, raises: [].} =
+  let task = cast[ptr PrintDialogTaskObj](self)
+  let callback = task.callback
+  task.callback = nil
+  if callback != nil:
+    # Simulate the user dismissing the dialog. Done from a delayed
+    # task because calling cont()/cancel() synchronously inside
+    # OnPrintDialog traps in CEF. With no device configured we cancel:
+    # cont() with an empty device name traps inside CEF 158 when no
+    # default printer exists (verified), whereas cancel() is clean.
+    if getEnv("NIM_CEF_PRINT_DEVICE").len == 0:
+      echo "[cefsimple] print dialog cancelled (no device configured)"
+      callback.cancel(callback)
+      return
+    let settings = cefPrintSettingsCreate()
+    if settings != nil:
+      populateDefaultPrintSettings(settings)
+      # Deliberately do not release settings or callback after cont():
+      # on CEF 158 the print pipeline keeps borrowed pointers to both
+      # into asynchronous job processing, and releasing the settings
+      # reliably traps (verified empirically). Both leak one reference
+      # per print job; acceptable for a dialog-accept smoke path.
+      callback.cont(callback, settings)
+
+proc printDialogTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl,
+    raises: [].} =
+  let obj = cast[ptr PrintDialogTaskObj](self)
+  if decToZero(addr obj.refCount):
+    if obj.callback != nil:
+      discard releaseRef(baseOf(obj.callback))
+    freeShared(obj)
+    return 1
+  0
+
+proc printDialogTaskCreate(
+    callback: ptr CefPrintDialogCallbackT): ptr PrintDialogTaskObj {.
+    raises: [].} =
+  result = cast[ptr PrintDialogTaskObj](
+    allocShared0(sizeof(PrintDialogTaskObj)))
+  initBase[PrintDialogTaskObj](addr result.task.base,
+    sizeof(CefTaskT).csize_t)
+  result.task.base.release = printDialogTaskRelease
+  result.task.execute = printDialogTaskExecute
+  result.callback = callback
+  result.refCount = 1
 
 proc printOnPrintDialog(self: ptr CefPrintHandlerT;
     browser: ptr CefBrowserT; hasSelection: cint;
     callback: ptr CefPrintDialogCallbackT): cint {.cdecl, raises: [].} =
   discard self
   echo "[cefsimple] print dialog handled hasSelection=", hasSelection
+  # Simulate the user accepting the dialog: defer cont() to a delayed
+  # task (synchronous cont() traps; returning 1 without cont() stalls
+  # the print job). Ownership of callback transfers to the task.
+  let task = printDialogTaskCreate(callback)
+  discard cefPostDelayedTask(TID_UI, addr task.task, 500)
   discard releaseRef(baseOf(browser))
-  discard releaseRef(baseOf(callback))
   1
 
 proc printOnPrintJob(self: ptr CefPrintHandlerT; browser: ptr CefBrowserT;
