@@ -45,6 +45,8 @@ type
     permissionHandler: ptr PermissionHandlerObj
     keyboardHandler: ptr KeyboardHandlerObj
     context2: ptr CefRequestContextT
+    renderHandler: ptr RenderHandlerObj
+    accessibilityHandler: ptr AccessibilityHandlerObj
     contextMenuHandler: ptr ContextMenuHandlerObj
     findHandler: ptr FindHandlerObj
     jsdialogHandler: ptr JsdialogHandlerObj
@@ -152,6 +154,15 @@ type
     observer: CefDevToolsMessageObserverT
     refCount: int
 
+  RenderHandlerObj = object
+    handler: CefRenderHandlerT
+    refCount: int
+    accessibilityHandler: ptr AccessibilityHandlerObj
+
+  AccessibilityHandlerObj = object
+    handler: CefAccessibilityHandlerT
+    refCount: int
+
   SchemeResourceHandlerObj = object
     handler: CefResourceHandlerT
     refCount: int
@@ -182,6 +193,7 @@ var gMediaRouterTest = false
 var gDevtoolsTest = false
 var gA11yTest = false
 var gFileSchemeTest = false
+var gOsrTest = false
 var gResourceManager: ResourceManager
 
 proc addRefImpl[T](self: ptr CefBaseRefCountedT) {.cdecl, raises: [].} =
@@ -242,6 +254,8 @@ proc setCookieRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc printRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc mediaSinksRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc devToolsRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc renderRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc a11yRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc pdfPrintRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 proc mediaRouterInitRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 
@@ -281,6 +295,8 @@ proc clientRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
       discard releaseRef(baseOf(addr obj.permissionHandler.handler))
     if obj.keyboardHandler != nil:
       discard releaseRef(baseOf(addr obj.keyboardHandler.handler))
+    if obj.renderHandler != nil:
+      discard releaseRef(baseOf(addr obj.renderHandler.handler))
     if obj.contextMenuHandler != nil:
       discard releaseRef(baseOf(addr obj.contextMenuHandler.handler))
     if obj.findHandler != nil:
@@ -395,6 +411,22 @@ proc dragTaskExecute(self: ptr CefTaskT) {.cdecl, raises: [].} =
     ev.y = 200
     host.sendMouseMoveEvent(host, addr ev, 0)
     host.sendMouseClickEvent(host, addr ev, CEF_MOUSE_BUTTON_LEFT, 1, 1)
+    # Also simulate an external drag entering the window (the sequence
+    # dragTargetDragEnter/Over/Leave is how OS drags are injected).
+    let dd = cefDragDataCreate()
+    if dd != nil:
+      var frag = initCefStringOrEmpty("smoke-fragment")
+      dd.setFragmentText(dd, frag.unsafePtr())
+      var linkUrl = initCefStringAsciiOrEmpty("https://example.com/")
+      dd.setLinkUrl(dd, linkUrl.unsafePtr())
+      var ev2: CefMouseEventT
+      ev2.x = 150
+      ev2.y = 150
+      ev2.modifiers = CEF_EVENTFLAG_LEFT_MOUSE_BUTTON.int.Uint32T
+      host.dragTargetDragEnter(host, dd, addr ev2, DRAG_OPERATION_COPY)
+      host.dragTargetDragOver(host, addr ev2, DRAG_OPERATION_COPY)
+      host.dragTargetDragLeave(host)
+      discard dd
     discard releaseRef(baseOf(host))
 
 proc dragTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
@@ -1175,8 +1207,11 @@ proc printOnPrintSettings(self: ptr CefPrintHandlerT;
     browser: ptr CefBrowserT; settings: ptr CefPrintSettingsT;
     getDefaults: cint) {.cdecl, raises: [].} =
   discard self
-  discard getDefaults
-  discard settings
+  echo "[cefsimple] print settings getDefaults=", getDefaults
+  if getDefaults != 0:
+    # CEF 158 C API has no SetDefaults; populate the basics CEF leaves
+    # unset by default so the print job can proceed.
+    settings.setOrientation(settings, 0)
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(settings))
 
@@ -1261,6 +1296,81 @@ proc printHandlerCreate(): ptr PrintHandlerObj =
   result.handler.onPrintDialog = printOnPrintDialog
   result.handler.onPrintJob = printOnPrintJob
   result.handler.onPrintReset = printOnPrintReset
+  result.refCount = 1
+
+
+# --------------------------------------------------------------------------
+# Render handler (OSR mode) + accessibility handler
+# --------------------------------------------------------------------------
+
+proc a11yRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  simpleRelease(cast[ptr AccessibilityHandlerObj](self))
+
+proc renderRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  let obj = cast[ptr RenderHandlerObj](self)
+  if decToZero(addr obj.refCount):
+    if obj.accessibilityHandler != nil:
+      discard releaseRef(baseOf(addr obj.accessibilityHandler.handler))
+    freeShared(obj)
+    return 1
+  0
+
+proc a11yOnTreeChange(self: ptr CefAccessibilityHandlerT;
+    value: ptr CefValueT) {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] accessibility tree changed"
+  if value != nil:
+    discard releaseRef(baseOf(value))
+
+proc accessibilityHandlerCreate(): ptr AccessibilityHandlerObj =
+  result = cast[ptr AccessibilityHandlerObj](
+    allocShared0(sizeof(AccessibilityHandlerObj)))
+  initBase[AccessibilityHandlerObj](addr result.handler.base,
+    sizeof(CefAccessibilityHandlerT).csize_t)
+  result.handler.base.release = a11yRelease
+  result.handler.onAccessibilityTreeChange = a11yOnTreeChange
+  result.refCount = 1
+
+proc renderGetViewRect(self: ptr CefRenderHandlerT;
+    browser: ptr CefBrowserT; rect: ptr CefRectT) {.
+    cdecl, raises: [].} =
+  discard self
+  rect.x = 0
+  rect.y = 0
+  rect.width = 800
+  rect.height = 600
+  discard releaseRef(baseOf(browser))
+
+proc renderOnPaint(self: ptr CefRenderHandlerT; browser: ptr CefBrowserT;
+    `type`: CefPaintElementTypeT; dirtyRectsCount: csize_t;
+    dirtyRects: ptr CefRectT; buffer: pointer;
+    width: cint; height: cint) {.cdecl, raises: [].} =
+  discard self
+  discard browser
+  discard `type`
+  discard dirtyRectsCount
+  discard dirtyRects
+  discard buffer
+  discard width
+  discard height
+
+proc renderGetAccessibilityHandler(self: ptr CefRenderHandlerT):
+    ptr CefAccessibilityHandlerT {.cdecl, raises: [].} =
+  let handler = cast[ptr RenderHandlerObj](self)
+  if gA11yTest and handler.accessibilityHandler != nil:
+    addRef(baseOf(addr handler.accessibilityHandler.handler))
+    return addr handler.accessibilityHandler.handler
+  nil
+
+proc renderHandlerCreate(): ptr RenderHandlerObj =
+  result = cast[ptr RenderHandlerObj](allocShared0(sizeof(RenderHandlerObj)))
+  initBase[RenderHandlerObj](addr result.handler.base,
+    sizeof(CefRenderHandlerT).csize_t)
+  result.handler.base.release = renderRelease
+  result.handler.getViewRect = renderGetViewRect
+  result.handler.onPaint = renderOnPaint
+  result.handler.getAccessibilityHandler = renderGetAccessibilityHandler
+  result.accessibilityHandler = accessibilityHandlerCreate()
   result.refCount = 1
 
 # --------------------------------------------------------------------------
@@ -1355,6 +1465,14 @@ proc clientGetPrintHandler(self: ptr CefClientT): ptr CefPrintHandlerT {.
     return addr handler.printHandler.handler
   nil
 
+proc clientGetRenderHandler(self: ptr CefClientT): ptr CefRenderHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gOsrTest and handler.renderHandler != nil:
+    addRef(baseOf(addr handler.renderHandler.handler))
+    return addr handler.renderHandler.handler
+  nil
+
 proc clientCreate(): ptr ClientObj =
   result = cast[ptr ClientObj](allocShared0(sizeof(ClientObj)))
   initBase[ClientObj](addr result.client.base, sizeof(CefClientT).csize_t)
@@ -1365,6 +1483,7 @@ proc clientCreate(): ptr ClientObj =
   result.client.getDownloadHandler = clientGetDownloadHandler
   result.client.getPermissionHandler = clientGetPermissionHandler
   result.client.getKeyboardHandler = clientGetKeyboardHandler
+  result.client.getRenderHandler = clientGetRenderHandler
   result.client.getContextMenuHandler = clientGetContextMenuHandler
   result.client.getFindHandler = clientGetFindHandler
   result.client.getJsdialogHandler = clientGetJsdialogHandler
@@ -1376,6 +1495,7 @@ proc clientCreate(): ptr ClientObj =
   result.downloadHandler = downloadHandlerCreate()
   result.permissionHandler = permissionHandlerCreate()
   result.keyboardHandler = keyboardHandlerCreate()
+  result.renderHandler = renderHandlerCreate()
   result.contextMenuHandler = contextMenuHandlerCreate()
   result.findHandler = findHandlerCreate()
   result.jsdialogHandler = jsdialogHandlerCreate()
@@ -1590,6 +1710,25 @@ proc makeRequestContext(cacheSuffix: string): ptr CefRequestContextT {.
   settings.cachePath = cast[CefStringT](cachePath)
   cefRequestContextCreateContext(addr settings, nil)
 
+proc postQuitTaskIfRequested(commandLine: ptr CefCommandLineT) {.raises: [].} =
+  # --quit-after-ms=N posts a task that quits the message loop after
+  # N milliseconds (cefShutdown then closes browsers).
+  var quitSwitch = asciiString("quit-after-ms")
+  if commandLine.hasSwitch(commandLine, quitSwitch.unsafePtr()) != 0:
+    let value = commandLine.getSwitchValue(commandLine, quitSwitch.unsafePtr())
+    if value != nil:
+      let delayStr = toNimString(cast[ptr CefStringUtf16T](value))
+      freeUserfree(value)
+      var delayMs: Int64T = 0
+      try:
+        delayMs = parseInt(delayStr).Int64T
+      except ValueError:
+        delayMs = 0
+      if delayMs > 0:
+        let task = quitTaskCreate()
+        discard cefPostDelayedTask(TID_UI, addr task.task, delayMs)
+
+
 proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     cdecl, raises: [].} =
   let commandLine = cefCommandLineGetGlobal()
@@ -1662,6 +1801,9 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
   var a11ySwitch = asciiString("a11y-test")
   if commandLine.hasSwitch(commandLine, a11ySwitch.unsafePtr()) != 0:
     gA11yTest = true
+  var osrSwitch = asciiString("osr-test")
+  if commandLine.hasSwitch(commandLine, osrSwitch.unsafePtr()) != 0:
+    gOsrTest = true
   var fsSwitch = asciiString("filescheme-test")
   if commandLine.hasSwitch(commandLine, fsSwitch.unsafePtr()) != 0:
     gFileSchemeTest = true
@@ -1682,6 +1824,22 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
 
   var browserSettings: CefBrowserSettingsT
   browserSettings.size = sizeof(CefBrowserSettingsT).csize_t
+
+  if gOsrTest:
+    # OSR mode: windowless browser driven by CefRenderHandler. The
+    # drag/print/accessibility handlers are only consulted by CEF in
+    # this mode (verified empirically - see README dispositions).
+    var winInfo: CefWindowInfoT
+    winInfo.size = sizeof(CefWindowInfoT).csize_t
+    winInfo.windowlessRenderingEnabled = 1
+    winInfo.bounds.x = 0
+    winInfo.bounds.y = 0
+    winInfo.bounds.width = 800
+    winInfo.bounds.height = 600
+    discard cefBrowserHostCreateBrowser(addr winInfo, addr gClient.client,
+      url.unsafePtr(), addr browserSettings, nil, nil)
+    postQuitTaskIfRequested(commandLine)
+    return
 
   var secondContext: ptr CefRequestContextT = nil
   if gTwoContexts:
@@ -1711,22 +1869,7 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     if router != nil:
       initCb.router = router
 
-  # Smoke-test support: --quit-after-ms=N posts a task that quits the
-  # message loop after N milliseconds (cefShutdown then closes browsers).
-  var quitSwitch = asciiString("quit-after-ms")
-  if commandLine.hasSwitch(commandLine, quitSwitch.unsafePtr()) != 0:
-    let value = commandLine.getSwitchValue(commandLine, quitSwitch.unsafePtr())
-    if value != nil:
-      let delayStr = toNimString(cast[ptr CefStringUtf16T](value))
-      freeUserfree(value)
-      var delayMs: Int64T = 0
-      try:
-        delayMs = parseInt(delayStr).Int64T
-      except ValueError:
-        delayMs = 0
-      if delayMs > 0:
-        let task = quitTaskCreate()
-        discard cefPostDelayedTask(TID_UI, addr task.task, delayMs)
+  postQuitTaskIfRequested(commandLine)
 
 proc bphGetDefaultClient(self: ptr CefBrowserProcessHandlerT): ptr CefClientT {.
     cdecl, raises: [].} =
