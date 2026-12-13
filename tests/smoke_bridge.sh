@@ -72,7 +72,7 @@ run_case "filescheme" "from-file" --filescheme-test
 # In OSR mode the handler IS consulted for external drags.
 QUIT_MS=14000 run_case "drag" "load end:" --drag-test
 run_case "osr-drag" "drag enter:" --osr-test --drag-test
-run_case "osr-print" "print start" --osr-test --print-test
+QUIT_MS=14000 run_case "osr-print" "print dialog handled" --osr-test --print-test
 run_case "osr-a11y" "accessibility tree changed" --osr-test --a11y-test
 
 exit $fail

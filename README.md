@@ -188,10 +188,28 @@ Verified against the pinned CEF 158 headers and at runtime:
   there (verified with and without a default CUPS printer). Both
   handlers **are** consulted in OSR mode: `--osr-test --drag-test`
   fires `OnDragEnter` for synthetic external drags, and
-  `--osr-test --print-test` fires `OnPrintStart` (the dialog itself
-  is bypassed by `PrintToPdf`, which works in both modes and is the
-  supported programmatic path — verified PDF + completion callback).
+  `--osr-test --print-test` runs the full dialog flow (below).
   The handler types remain bound and wired for OSR/custom flows.
+- **Print job callback (`OnPrintJob`) is not reached on this platform
+  (upstream/environment disposition).** In OSR mode the getter is
+  queried and `OnPrintStart` → `OnPrintSettings` fire, but CEF
+  supplies blank defaults (`device=''`, `dpi=0`); the client must
+  fully populate the settings (device name, orientation, color
+  model, copies, collate, `dpi > 0`, duplex, and
+  `setPrinterPrintableArea`) or Chromium aborts before the dialog
+  ("selected printer is not available"). With complete settings
+  `OnPrintDialog` fires; its `cont()`/`cancel()` must be deferred
+  (calling either synchronously traps), and after `cont()` the
+  settings/callback references must not be released (CEF keeps
+  borrowed pointers into the async job; releasing traps).
+  `cont()` with an empty device name and no default printer also
+  traps in CEF 158 — cancel instead. Even with a valid default CUPS
+  printer and a named device, Chromium's OOP print worker fails
+  rendering the job (`print_job_worker_oop.cc: kFailed`) before CEF
+  ever invokes `OnPrintJob` (tried dpi 100/300, empty/named device,
+  sandbox off, fresh vs. CEF-provided settings). `PrintToPdf` works
+  in both modes (verified PDF + completion callback) and remains
+  the supported programmatic path.
 
 ## License
 
