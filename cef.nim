@@ -13,3 +13,6 @@ export strings
 
 import cef/core/refs
 export refs
+
+import cef/core/bridge
+export bridge

@@ -38,6 +38,8 @@ type
     loadHandler: ptr LoadHandlerObj
     browserCount: cint
     browser: ptr CefBrowserT
+    browserView: ptr CefBrowserViewT   # borrowed (owned by window hierarchy)
+    window: ptr CefWindowT             # borrowed (owned by CEF Views)
 
   LifeSpanHandlerObj = object
     handler: CefLifeSpanHandlerT
@@ -58,6 +60,7 @@ type
     delegate: CefBrowserViewDelegateT
     refCount: int
     runtimeStyle: CefRuntimeStyleT
+    owner: ptr ClientObj
 
   WindowDelegateObj = object
     delegate: CefWindowDelegateT
@@ -65,12 +68,15 @@ type
     browserView: ptr CefBrowserViewT
     runtimeStyle: CefRuntimeStyleT
     initialShowState: CefShowStateT
+    owner: ptr ClientObj
 
   QuitTaskObj = object
     task: CefTaskT
     refCount: int
 
 var gClient: ptr ClientObj
+var gBridgeTest = false
+var gBridgeEventTest = false
 
 proc addRefImpl[T](self: ptr CefBaseRefCountedT) {.cdecl, raises: [].} =
   let obj = cast[ptr T](self)
@@ -195,7 +201,7 @@ proc quitTaskExecute(self: ptr CefTaskT) {.cdecl, raises: [].} =
   if gClient != nil and gClient.browser != nil:
     let host = gClient.browser.getHost(gClient.browser)
     if host != nil:
-      host.closeBrowser(host, 1)
+      host.closeBrowser(host, 0)
       discard releaseRef(baseOf(host))
   else:
     cefQuitMessageLoop()
@@ -229,6 +235,8 @@ proc lifeSpanOnBeforeClose(self: ptr CefLifeSpanHandlerT;
   if handler.parent.browser == browser:
     discard releaseRef(baseOf(handler.parent.browser))
     handler.parent.browser = nil
+    handler.parent.browserView = nil
+    handler.parent.window = nil
   if handler.parent.browserCount == 0:
     cefQuitMessageLoop()
   discard releaseRef(baseOf(browser))
@@ -249,8 +257,14 @@ proc lifeSpanHandlerCreate(parent: ptr ClientObj): ptr LifeSpanHandlerObj =
 
 proc displayOnTitleChange(self: ptr CefDisplayHandlerT;
     browser: ptr CefBrowserT; title: ptr CefStringT) {.cdecl, raises: [].} =
-  discard self
+  let handler = cast[ptr DisplayHandlerObj](self)
   echo "[cefsimple] title: ", toNimString(cast[ptr CefStringUtf16T](title))
+  # Use the association tracked at window creation instead of
+  # cef_browser_view_get_for_browser / CefView::GetWindow: on CEF 158
+  # those lookups return borrowed pointers, and releasing them (or
+  # releasing the callback browser afterwards) crashes - see README.
+  if handler.parent != nil and handler.parent.window != nil:
+    handler.parent.window.setTitle(handler.parent.window, title)
   discard releaseRef(baseOf(browser))
 
 proc displayHandlerCreate(parent: ptr ClientObj): ptr DisplayHandlerObj =
@@ -270,6 +284,20 @@ proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
   let url = frame.getUrl(frame)
   let urlStr = toNimString(cast[ptr CefStringUtf16T](url))
   echo "[cefsimple] load end: ", urlStr, " status=", httpStatusCode
+  if gBridgeEventTest and frame.isMain(frame) != 0:
+    var eventJs = initCefStringOrEmpty(
+      "window.__nimBridgeEvent = function(p){document.title='bridge-event:'+p;}")
+    var emptyUrl2: CefStringUtf16T
+    frame.executeJavaScript(frame, eventJs.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl2), 0)
+    discard sendBridgeEvent(browser, "ev1")
+  if gBridgeTest and frame.isMain(frame) != 0:
+    var js = initCefStringOrEmpty(
+      "window.__nimBridge.query('ping').then(function(r){document.title='bridge:'+r;})" &
+      ".catch(function(e){document.title='bridge-error:'+e;})")
+    var emptyUrl: CefStringUtf16T
+    frame.executeJavaScript(frame, js.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl), 0)
   freeUserfree(url)
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(frame))
@@ -330,7 +358,8 @@ proc clientCreate(): ptr ClientObj =
 
 proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
     runtimeStyle: CefRuntimeStyleT;
-    initialShowState: CefShowStateT): ptr WindowDelegateObj {.raises: [].}
+    initialShowState: CefShowStateT;
+    owner: ptr ClientObj): ptr WindowDelegateObj {.raises: [].}
 
 proc browserViewDelegateGetRuntimeStyle(self: ptr CefBrowserViewDelegateT):
     CefRuntimeStyleT {.cdecl, raises: [].} =
@@ -354,14 +383,14 @@ proc browserViewDelegateOnPopupCreated(self: ptr CefBrowserViewDelegateT;
   discard isDevtools
   let delegate = cast[ptr BrowserViewDelegateObj](self)
   let windowDelegate = windowDelegateCreate(popupBrowserView,
-    delegate.runtimeStyle, CEF_SHOW_STATE_NORMAL)
+    delegate.runtimeStyle, CEF_SHOW_STATE_NORMAL, delegate.owner)
   if windowDelegate != nil:
     discard cefWindowCreateTopLevel(addr windowDelegate.delegate)
   discard releaseRef(baseOf(browserView))
   1
 
-proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT):
-    ptr BrowserViewDelegateObj =
+proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT;
+    owner: ptr ClientObj): ptr BrowserViewDelegateObj =
   result = cast[ptr BrowserViewDelegateObj](
     allocShared0(sizeof(BrowserViewDelegateObj)))
   initBase[BrowserViewDelegateObj](addr result.delegate.base.base,
@@ -372,6 +401,7 @@ proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT):
   result.delegate.onPopupBrowserViewCreated = browserViewDelegateOnPopupCreated
   result.delegate.getBrowserRuntimeStyle = browserViewDelegateGetRuntimeStyle
   result.runtimeStyle = runtimeStyle
+  result.owner = owner
   result.refCount = 1
 
 # --------------------------------------------------------------------------
@@ -381,6 +411,8 @@ proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT):
 proc windowOnCreated(self: ptr CefWindowDelegateT;
     window: ptr CefWindowT) {.cdecl, raises: [].} =
   let delegate = cast[ptr WindowDelegateObj](self)
+  if delegate.owner != nil:
+    delegate.owner.window = window
   addRef(baseOf(delegate.browserView))
   window.base.addChildView(addr window.base, addr delegate.browserView.base)
   if delegate.initialShowState.int != CEF_SHOW_STATE_HIDDEN.int:
@@ -390,6 +422,8 @@ proc windowOnCreated(self: ptr CefWindowDelegateT;
 proc windowOnDestroyed(self: ptr CefWindowDelegateT;
     window: ptr CefWindowT) {.cdecl, raises: [].} =
   let delegate = cast[ptr WindowDelegateObj](self)
+  if delegate.owner != nil and delegate.owner.window == window:
+    delegate.owner.window = nil
   if delegate.browserView != nil:
     discard releaseRef(baseOf(delegate.browserView))
     delegate.browserView = nil
@@ -448,7 +482,8 @@ proc windowGetPreferredSize(self: ptr CefViewDelegateT;
 
 proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
     runtimeStyle: CefRuntimeStyleT;
-    initialShowState: CefShowStateT): ptr WindowDelegateObj {.raises: [].} =
+    initialShowState: CefShowStateT;
+    owner: ptr ClientObj): ptr WindowDelegateObj {.raises: [].} =
   result = cast[ptr WindowDelegateObj](allocShared0(sizeof(WindowDelegateObj)))
   initBase[WindowDelegateObj](addr result.delegate.base.base.base,
     sizeof(CefWindowDelegateT).csize_t)
@@ -464,6 +499,7 @@ proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
   result.delegate.getWindowRuntimeStyle = windowGetRuntimeStyle
   result.delegate.base.base.getPreferredSize = windowGetPreferredSize
   result.browserView = browserView
+  result.owner = owner
   result.runtimeStyle = runtimeStyle
   result.initialShowState = initialShowState
   result.refCount = 1
@@ -488,6 +524,11 @@ proc copyUserfreeUnchecked(u: CefStringUserfreeUtf16T): CefString {.raises: [].}
     return cast[CefString](CefStringUtf16T())
   cast[CefString](tmp)
 
+proc bridgeEchoHandler(browserId: cint; request: string):
+    tuple[response: string, success: bool] {.raises: [].} =
+  discard browserId
+  (response: "pong:" & request, success: true)
+
 proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     cdecl, raises: [].} =
   let commandLine = cefCommandLineGetGlobal()
@@ -502,18 +543,28 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
 
   gClient = clientCreate()
 
+  var bridgeSwitch = asciiString("bridge-test")
+  if commandLine.hasSwitch(commandLine, bridgeSwitch.unsafePtr()) != 0:
+    gBridgeTest = true
+    installBrowserBridge(addr gClient.client, bridgeEchoHandler)
+  var bridgeEventSwitch = asciiString("bridge-event-test")
+  if commandLine.hasSwitch(commandLine, bridgeEventSwitch.unsafePtr()) != 0:
+    gBridgeEventTest = true
+    installBrowserBridge(addr gClient.client, bridgeEchoHandler)
+
   var browserSettings: CefBrowserSettingsT
   browserSettings.size = sizeof(CefBrowserSettingsT).csize_t
 
   let browserViewDelegate =
-    browserViewDelegateCreate(CEF_RUNTIME_STYLE_DEFAULT)
+    browserViewDelegateCreate(CEF_RUNTIME_STYLE_DEFAULT, gClient)
   let browserView = cefBrowserViewCreate(addr gClient.client,
     url.unsafePtr(), addr browserSettings, nil, nil,
     addr browserViewDelegate.delegate)
   doAssert browserView != nil
+  gClient.browserView = browserView
 
   let windowDelegate = windowDelegateCreate(browserView,
-    CEF_RUNTIME_STYLE_DEFAULT, CEF_SHOW_STATE_NORMAL)
+    CEF_RUNTIME_STYLE_DEFAULT, CEF_SHOW_STATE_NORMAL, gClient)
   doAssert windowDelegate != nil
   discard cefWindowCreateTopLevel(addr windowDelegate.delegate)
 
@@ -564,6 +615,7 @@ proc appCreate(): ptr AppObj =
   initBase[AppObj](addr result.app.base, sizeof(CefAppT).csize_t)
   result.app.base.release = appRelease
   result.app.getBrowserProcessHandler = appGetBrowserProcessHandler
+  installRenderBridge(addr result.app)
   result.browserProcessHandler = bphCreate()
   result.refCount = 1
 

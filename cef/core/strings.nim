@@ -48,6 +48,20 @@ proc initCefStringAscii*(s: cstring): CefString {.raises: [ValueError].} =
     raise newException(ValueError, "cef_string_ascii_to_utf16 failed")
   result = CefString(tmp)
 
+proc initCefStringOrEmpty*(s: string): CefString {.raises: [].} =
+  ## Non-raising variant for use inside CEF callbacks: empty on failure.
+  var tmp: CefStringUtf16T
+  if cefStringUtf8ToUtf16(s.cstring, s.len.csize_t, addr tmp) == 0:
+    return cast[CefString](CefStringUtf16T())
+  cast[CefString](tmp)
+
+proc initCefStringAsciiOrEmpty*(s: cstring): CefString {.raises: [].} =
+  ## Non-raising ASCII variant for use inside CEF callbacks.
+  var tmp: CefStringUtf16T
+  if cefStringAsciiToUtf16(s, s.len.csize_t, addr tmp) == 0:
+    return cast[CefString](CefStringUtf16T())
+  cast[CefString](tmp)
+
 proc copyCefString*(src: CefStringUtf16T): CefString {.raises: [ValueError].} =
   ## Copy an existing (possibly borrowed) CEF string value.
   var tmp: CefStringUtf16T
