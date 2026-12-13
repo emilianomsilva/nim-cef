@@ -116,6 +116,10 @@ generator's fixup pipeline (never by editing generated output).
   class). The planned bridge for guest↔host JS is a pure-Nim
   mini-router over `CefV8Handler` + `CefProcessMessage` (both bound
   here). Not yet implemented.
+- Known issue: during graceful shutdown the CEF subprocesses print
+  `*** stack smashing detected ***` twice (the main process still
+  exits 0). Under investigation; suspected in the subprocess
+  entry/exit path of the example's Nim `main`.
 
 ## License
 
