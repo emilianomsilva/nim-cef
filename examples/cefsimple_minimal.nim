@@ -39,7 +39,13 @@ type
     browserCount: cint
     browser: ptr CefBrowserT
     browserView: ptr CefBrowserViewT   # borrowed (owned by window hierarchy)
+    browserView2: ptr CefBrowserViewT  # borrowed (second context smoke mode)
     window: ptr CefWindowT             # borrowed (owned by CEF Views)
+    downloadHandler: ptr DownloadHandlerObj
+    permissionHandler: ptr PermissionHandlerObj
+    keyboardHandler: ptr KeyboardHandlerObj
+    context2: ptr CefRequestContextT
+    layout: ptr CefBoxLayoutT
 
   LifeSpanHandlerObj = object
     handler: CefLifeSpanHandlerT
@@ -66,6 +72,7 @@ type
     delegate: CefWindowDelegateT
     refCount: int
     browserView: ptr CefBrowserViewT
+    browserView2: ptr CefBrowserViewT
     runtimeStyle: CefRuntimeStyleT
     initialShowState: CefShowStateT
     owner: ptr ClientObj
@@ -74,9 +81,40 @@ type
     task: CefTaskT
     refCount: int
 
+  DownloadHandlerObj = object
+    handler: CefDownloadHandlerT
+    refCount: int
+
+  PermissionHandlerObj = object
+    handler: CefPermissionHandlerT
+    refCount: int
+
+  KeyboardHandlerObj = object
+    handler: CefKeyboardHandlerT
+    refCount: int
+
+  SchemeFactoryObj = object
+    factory: CefSchemeHandlerFactoryT
+    refCount: int
+
+  SchemeResourceHandlerObj = object
+    handler: CefResourceHandlerT
+    refCount: int
+    # Fixed buffer (no Nim GC string): this handler runs on CEF's IO
+    # thread, where GC-allocated values are unsafe.
+    content: array[256, char]
+    contentLen: int
+    offset: int
+
 var gClient: ptr ClientObj
 var gBridgeTest = false
 var gBridgeEventTest = false
+var gTwoContexts = false
+var gDownloadTest = false
+var gPermissionTest = false
+var gKeyboardTest = false
+var gKeyboardSent = false
+var gSchemeTest = false
 
 proc addRefImpl[T](self: ptr CefBaseRefCountedT) {.cdecl, raises: [].} =
   let obj = cast[ptr T](self)
@@ -115,6 +153,16 @@ proc browserViewDelegateRelease(self: ptr CefBaseRefCountedT): cint {.
 proc windowDelegateRelease(self: ptr CefBaseRefCountedT): cint {.
   cdecl, raises: [].}
 proc quitTaskRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc downloadRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc permissionRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc keyboardRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+proc schemeFactoryRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
+# Scheme handlers run on CEF's IO thread (a foreign thread with no Nim
+# GC registration): use plain libc malloc, never GC/shared allocators.
+proc cMalloc(size: csize_t): pointer {.importc: "malloc", raises: [].}
+proc cFree(p: pointer) {.importc: "free", raises: [].}
+
+proc schemeResourceRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].}
 
 proc lifeSpanRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
   let obj = cast[ptr LifeSpanHandlerObj](self)
@@ -146,9 +194,21 @@ proc clientRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
       discard releaseRef(baseOf(addr obj.lifeSpanHandler.handler))
     if obj.loadHandler != nil:
       discard releaseRef(baseOf(addr obj.loadHandler.handler))
+    if obj.downloadHandler != nil:
+      discard releaseRef(baseOf(addr obj.downloadHandler.handler))
+    if obj.permissionHandler != nil:
+      discard releaseRef(baseOf(addr obj.permissionHandler.handler))
+    if obj.keyboardHandler != nil:
+      discard releaseRef(baseOf(addr obj.keyboardHandler.handler))
     if obj.browser != nil:
       discard releaseRef(baseOf(obj.browser))
       obj.browser = nil
+    if obj.layout != nil:
+      discard releaseRef(baseOf(obj.layout))
+      obj.layout = nil
+    if obj.context2 != nil:
+      discard releaseRef(baseOf(obj.context2))
+      obj.context2 = nil
     if gClient == obj:
       gClient = nil
     freeShared(obj)
@@ -185,6 +245,8 @@ proc windowDelegateRelease(self: ptr CefBaseRefCountedT): cint {.
   if decToZero(addr obj.refCount):
     if obj.browserView != nil:
       discard releaseRef(baseOf(obj.browserView))
+    if obj.browserView2 != nil:
+      discard releaseRef(baseOf(obj.browserView2))
     freeShared(obj)
     return 1
   0
@@ -279,11 +341,45 @@ proc displayHandlerCreate(parent: ptr ClientObj): ptr DisplayHandlerObj =
 # Load handler
 # --------------------------------------------------------------------------
 
+proc sendTestKey(browser: ptr CefBrowserT) {.raises: [].}
+
+proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT;
+    owner: ptr ClientObj): ptr BrowserViewDelegateObj {.raises: [].}
+
+proc maybeCreateSecondView(browser: ptr CefBrowserT) {.raises: [].} =
+  ## Two-context smoke mode: create the second BrowserView (with its own
+  ## RequestContext) only after the first browser finished loading.
+  ## Creating it during OnContextInitialized or OnWindowCreated hangs
+  ## in CEF 158 (the second cef_browser_view_create never returns).
+  let owner = gClient
+  if owner == nil or owner.context2 == nil or owner.browserView2 != nil or
+      owner.window == nil:
+    return
+  var settings2: CefBrowserSettingsT
+  settings2.size = sizeof(CefBrowserSettingsT).csize_t
+  var url2 = initCefStringAsciiOrEmpty("https://example.org")
+  # Multiple Chrome-style BrowserViews in one window are rejected by
+  # CEF ("Cannot add multiple Chrome style BrowserViews"); the second
+  # view must use Alloy style.
+  let bvDelegate2 =
+    browserViewDelegateCreate(CEF_RUNTIME_STYLE_ALLOY, owner)
+  let bv2 = cefBrowserViewCreate(addr owner.client, url2.unsafePtr(),
+    addr settings2, nil, owner.context2, addr bvDelegate2.delegate)
+  if bv2 == nil:
+    return
+  owner.browserView2 = bv2
+  addRef(baseOf(bv2))
+  owner.window.base.addChildView(addr owner.window.base, addr bv2.base)
+  discard releaseRef(baseOf(bv2))
+  discard browser
+
 proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
     frame: ptr CefFrameT; httpStatusCode: cint) {.cdecl, raises: [].} =
   let url = frame.getUrl(frame)
   let urlStr = toNimString(cast[ptr CefStringUtf16T](url))
   echo "[cefsimple] load end: ", urlStr, " status=", httpStatusCode
+  if gTwoContexts and frame.isMain(frame) != 0:
+    maybeCreateSecondView(browser)
   if gBridgeEventTest and frame.isMain(frame) != 0:
     var eventJs = initCefStringOrEmpty(
       "window.__nimBridgeEvent = function(p){document.title='bridge-event:'+p;}")
@@ -298,6 +394,25 @@ proc loadOnLoadEnd(self: ptr CefLoadHandlerT; browser: ptr CefBrowserT;
     var emptyUrl: CefStringUtf16T
     frame.executeJavaScript(frame, js.unsafePtr(),
       cast[ptr CefStringT](addr emptyUrl), 0)
+  if gDownloadTest and frame.isMain(frame) != 0:
+    var dlJs = initCefStringOrEmpty(
+      "var a=document.createElement('a');" &
+      "a.href='data:text/plain;base64,aGVsbG8sIGRvd25sb2Fk';" &
+      "a.download='smoke.txt';document.body.appendChild(a);a.click();")
+    var emptyUrl3: CefStringUtf16T
+    frame.executeJavaScript(frame, dlJs.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl3), 0)
+  if gPermissionTest and frame.isMain(frame) != 0:
+    var permJs = initCefStringOrEmpty(
+      "navigator.mediaDevices.getUserMedia({audio:true})" &
+      ".then(function(){document.title='perm-granted';})" &
+      ".catch(function(e){document.title='perm-denied:'+e.name;})")
+    var emptyUrl4: CefStringUtf16T
+    frame.executeJavaScript(frame, permJs.unsafePtr(),
+      cast[ptr CefStringT](addr emptyUrl4), 0)
+  if gKeyboardTest and frame.isMain(frame) != 0 and not gKeyboardSent:
+    gKeyboardSent = true
+    sendTestKey(browser)
   freeUserfree(url)
   discard releaseRef(baseOf(browser))
   discard releaseRef(baseOf(frame))
@@ -308,6 +423,284 @@ proc loadHandlerCreate(parent: ptr ClientObj): ptr LoadHandlerObj =
   result.handler.base.release = loadRelease
   result.handler.onLoadEnd = loadOnLoadEnd
   result.parent = parent
+  result.refCount = 1
+
+
+# --------------------------------------------------------------------------
+# Download handler (smoke mode: stage downloads to ./build/downloads)
+# --------------------------------------------------------------------------
+
+proc downloadCanDownload(self: ptr CefDownloadHandlerT;
+    browser: ptr CefBrowserT; url: ptr CefStringT;
+    requestMethod: ptr CefStringT): cint {.cdecl, raises: [].} =
+  discard self
+  discard url
+  discard requestMethod
+  discard releaseRef(baseOf(browser))
+  1
+
+proc downloadOnBeforeDownload(self: ptr CefDownloadHandlerT;
+    browser: ptr CefBrowserT; item: ptr CefDownloadItemT;
+    suggestedName: ptr CefStringT;
+    callback: ptr CefBeforeDownloadCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  if gDownloadTest:
+    var fileName = toNimString(cast[ptr CefStringUtf16T](suggestedName))
+    let slash = fileName.rfind('/')
+    if slash >= 0:
+      fileName = fileName[slash + 1 .. ^1]
+    if fileName.len == 0:
+      fileName = "download"
+    let outDir = "build" / "downloads"
+    try:
+      createDir(outDir)
+    except Exception:
+      discard
+    var path = initCefStringOrEmpty(outDir / fileName)
+    callback.cont(callback, path.unsafePtr(), 0)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(item))
+  discard releaseRef(baseOf(callback))
+  if gDownloadTest: 1 else: 0
+
+proc downloadOnDownloadUpdated(self: ptr CefDownloadHandlerT;
+    browser: ptr CefBrowserT; item: ptr CefDownloadItemT;
+    callback: ptr CefDownloadItemCallbackT) {.cdecl, raises: [].} =
+  discard self
+  if item.isComplete(item) != 0:
+    let fullPath = item.getFullPath(item)
+    echo "[cefsimple] download complete: ",
+      toNimString(cast[ptr CefStringUtf16T](fullPath))
+    freeUserfree(fullPath)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(item))
+  discard releaseRef(baseOf(callback))
+
+proc downloadRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  let obj = cast[ptr DownloadHandlerObj](self)
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc downloadHandlerCreate(): ptr DownloadHandlerObj =
+  result = cast[ptr DownloadHandlerObj](allocShared0(sizeof(DownloadHandlerObj)))
+  initBase[DownloadHandlerObj](addr result.handler.base,
+    sizeof(CefDownloadHandlerT).csize_t)
+  result.handler.base.release = downloadRelease
+  result.handler.canDownload = downloadCanDownload
+  result.handler.onBeforeDownload = downloadOnBeforeDownload
+  result.handler.onDownloadUpdated = downloadOnDownloadUpdated
+  result.refCount = 1
+
+# --------------------------------------------------------------------------
+# Permission handler (smoke mode: deny and report)
+# --------------------------------------------------------------------------
+
+proc permissionOnRequestMediaAccess(self: ptr CefPermissionHandlerT;
+    browser: ptr CefBrowserT; frame: ptr CefFrameT;
+    requestingOrigin: ptr CefStringT; requestedPermissions: Uint32T;
+    callback: ptr CefMediaAccessCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  echo "[cefsimple] media permission requested: origin=",
+    toNimString(cast[ptr CefStringUtf16T](requestingOrigin)),
+    " perms=", requestedPermissions
+  callback.cancel(callback)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(frame))
+  discard releaseRef(baseOf(callback))
+  1
+
+proc permissionOnShowPrompt(self: ptr CefPermissionHandlerT;
+    browser: ptr CefBrowserT; promptId: Uint64T;
+    requestingOrigin: ptr CefStringT; requestedPermissions: Uint32T;
+    callback: ptr CefPermissionPromptCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  discard promptId
+  echo "[cefsimple] permission prompt: origin=",
+    toNimString(cast[ptr CefStringUtf16T](requestingOrigin)),
+    " perms=", requestedPermissions
+  callback.cont(callback, CEF_PERMISSION_RESULT_DENY)
+  discard releaseRef(baseOf(browser))
+  discard releaseRef(baseOf(callback))
+  1
+
+proc permissionRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  let obj = cast[ptr PermissionHandlerObj](self)
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc permissionHandlerCreate(): ptr PermissionHandlerObj =
+  result = cast[ptr PermissionHandlerObj](
+    allocShared0(sizeof(PermissionHandlerObj)))
+  initBase[PermissionHandlerObj](addr result.handler.base,
+    sizeof(CefPermissionHandlerT).csize_t)
+  result.handler.base.release = permissionRelease
+  result.handler.onRequestMediaAccessPermission = permissionOnRequestMediaAccess
+  result.handler.onShowPermissionPrompt = permissionOnShowPrompt
+  result.refCount = 1
+
+# --------------------------------------------------------------------------
+# Keyboard handler (smoke mode: echo key events)
+# --------------------------------------------------------------------------
+
+proc keyboardOnKeyEvent(self: ptr CefKeyboardHandlerT;
+    browser: ptr CefBrowserT; event: ptr CefKeyEventT;
+    osEvent: CefEventHandleT): cint {.cdecl, raises: [].} =
+  discard self
+  discard osEvent
+  echo "[cefsimple] key event type=", event.`type`.int,
+    " windowsKeyCode=", event.windowsKeyCode,
+    " character=", event.character.int
+  discard releaseRef(baseOf(browser))
+  0
+
+proc keyboardRelease(self: ptr CefBaseRefCountedT): cint {.cdecl, raises: [].} =
+  let obj = cast[ptr KeyboardHandlerObj](self)
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc keyboardHandlerCreate(): ptr KeyboardHandlerObj =
+  result = cast[ptr KeyboardHandlerObj](allocShared0(sizeof(KeyboardHandlerObj)))
+  initBase[KeyboardHandlerObj](addr result.handler.base,
+    sizeof(CefKeyboardHandlerT).csize_t)
+  result.handler.base.release = keyboardRelease
+  result.handler.onKeyEvent = keyboardOnKeyEvent
+  result.refCount = 1
+
+proc sendTestKey(browser: ptr CefBrowserT) {.raises: [].} =
+  let host = browser.getHost(browser)
+  if host == nil:
+    return
+  for evType in [CEF_KEY_EVENT_RAWKEYDOWN, CEF_KEY_EVENT_CHAR,
+      CEF_KEY_EVENT_KEYUP]:
+    var ev: CefKeyEventT
+    ev.size = sizeof(CefKeyEventT).csize_t
+    ev.`type` = evType
+    ev.windowsKeyCode = 65
+    ev.nativeKeyCode = 65
+    ev.character = Char16T(97)
+    ev.unmodifiedCharacter = Char16T(97)
+    host.sendKeyEvent(host, addr ev)
+  discard releaseRef(baseOf(host))
+
+
+# --------------------------------------------------------------------------
+# Scheme handler (smoke mode: nimtest://local/hello)
+# --------------------------------------------------------------------------
+
+proc schemeOpen(self: ptr CefResourceHandlerT;
+    request: ptr CefRequestT; handleRequest: ptr cint;
+    callback: ptr CefCallbackT): cint {.cdecl, raises: [].} =
+  discard self
+  handleRequest[] = 1
+  discard request
+  discard callback
+  1
+
+proc schemeGetResponseHeaders(self: ptr CefResourceHandlerT;
+    response: ptr CefResponseT; responseLength: ptr Int64T;
+    redirectUrl: ptr CefStringT) {.cdecl, raises: [].} =
+  discard redirectUrl
+  response.setStatus(response, 200)
+  var statusText = initCefStringAsciiOrEmpty("OK")
+  response.setStatusText(response, statusText.unsafePtr())
+  var mime = initCefStringAsciiOrEmpty("text/html")
+  response.setMimeType(response, mime.unsafePtr())
+  responseLength[] = -1
+  discard response
+
+proc schemeReadResponse(self: ptr CefResourceHandlerT; dataOut: pointer;
+    bytesToRead: cint; bytesRead: ptr cint;
+    callback: ptr CefCallbackT): cint {.cdecl, raises: [].} =
+  let handler = cast[ptr SchemeResourceHandlerObj](self)
+  discard callback
+  let remaining = handler.contentLen - handler.offset
+  let n = min(bytesToRead.int, remaining)
+  if n > 0:
+    copyMem(dataOut, unsafeAddr handler.content[handler.offset], n)
+    handler.offset += n
+  bytesRead[] = n.cint
+  if n > 0: 1 else: 0
+
+proc schemeRead(self: ptr CefResourceHandlerT; dataOut: pointer;
+    bytesToRead: cint; bytesRead: ptr cint;
+    callback: ptr CefResourceReadCallbackT): cint {.cdecl, raises: [].} =
+  let handler = cast[ptr SchemeResourceHandlerObj](self)
+  discard callback
+  let remaining = handler.contentLen - handler.offset
+  let n = min(bytesToRead.int, remaining)
+  if n > 0:
+    copyMem(dataOut, unsafeAddr handler.content[handler.offset], n)
+    handler.offset += n
+  bytesRead[] = n.cint
+  if n > 0: 1 else: 0
+
+proc schemeCancel(self: ptr CefResourceHandlerT) {.cdecl, raises: [].} =
+  discard self
+
+proc schemeResourceRelease(self: ptr CefBaseRefCountedT): cint {.
+    cdecl, raises: [].} =
+  let obj = cast[ptr SchemeResourceHandlerObj](self)
+  if decToZero(addr obj.refCount):
+    cFree(obj)
+    return 1
+  0
+
+proc schemeResourceHandlerCreate(): ptr SchemeResourceHandlerObj =
+  result = cast[ptr SchemeResourceHandlerObj](cMalloc(
+    sizeof(SchemeResourceHandlerObj).csize_t))
+  if result != nil:
+    zeroMem(result, sizeof(SchemeResourceHandlerObj))
+  initBase[SchemeResourceHandlerObj](addr result.handler.base,
+    sizeof(CefResourceHandlerT).csize_t)
+  result.handler.base.release = schemeResourceRelease
+  result.handler.open = schemeOpen
+  result.handler.getResponseHeaders = schemeGetResponseHeaders
+  result.handler.readResponse = schemeReadResponse
+  result.handler.read = schemeRead
+  result.handler.cancel = schemeCancel
+  const body =
+    "<html><head><title>scheme-ok</title></head>" &
+    "<body>scheme handler works</body></html>"
+  copyMem(addr result.content[0], body.cstring, body.len)
+  result.contentLen = body.len
+  result.offset = 0
+  result.refCount = 1
+
+proc schemeFactoryCreate(self: ptr CefSchemeHandlerFactoryT;
+    browser: ptr CefBrowserT; frame: ptr CefFrameT;
+    schemeName: ptr CefStringT;
+    request: ptr CefRequestT): ptr CefResourceHandlerT {.cdecl, raises: [].} =
+  discard self
+  # NOTE: factory-create params are borrowed here (releasing the
+  # browser/frame/request corrupts the in-flight navigation on
+  # CEF 158); intentionally not released.
+  discard browser
+  discard frame
+  discard schemeName
+  discard request
+  let rh = schemeResourceHandlerCreate()
+  addr rh.handler
+
+proc schemeFactoryRelease(self: ptr CefBaseRefCountedT): cint {.
+    cdecl, raises: [].} =
+  let obj = cast[ptr SchemeFactoryObj](self)
+  if decToZero(addr obj.refCount):
+    freeShared(obj)
+    return 1
+  0
+
+proc schemeFactoryCreateObj(): ptr SchemeFactoryObj =
+  result = cast[ptr SchemeFactoryObj](allocShared0(sizeof(SchemeFactoryObj)))
+  initBase[SchemeFactoryObj](addr result.factory.base,
+    sizeof(CefSchemeHandlerFactoryT).csize_t)
+  result.factory.base.release = schemeFactoryRelease
+  result.factory.create = schemeFactoryCreate
   result.refCount = 1
 
 # --------------------------------------------------------------------------
@@ -338,6 +731,30 @@ proc clientGetLoadHandler(self: ptr CefClientT): ptr CefLoadHandlerT {.
     return addr handler.loadHandler.handler
   nil
 
+proc clientGetDownloadHandler(self: ptr CefClientT): ptr CefDownloadHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gDownloadTest and handler.downloadHandler != nil:
+    addRef(baseOf(addr handler.downloadHandler.handler))
+    return addr handler.downloadHandler.handler
+  nil
+
+proc clientGetPermissionHandler(self: ptr CefClientT): ptr CefPermissionHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gPermissionTest and handler.permissionHandler != nil:
+    addRef(baseOf(addr handler.permissionHandler.handler))
+    return addr handler.permissionHandler.handler
+  nil
+
+proc clientGetKeyboardHandler(self: ptr CefClientT): ptr CefKeyboardHandlerT {.
+    cdecl, raises: [].} =
+  let handler = cast[ptr ClientObj](self)
+  if gKeyboardTest and handler.keyboardHandler != nil:
+    addRef(baseOf(addr handler.keyboardHandler.handler))
+    return addr handler.keyboardHandler.handler
+  nil
+
 proc clientCreate(): ptr ClientObj =
   result = cast[ptr ClientObj](allocShared0(sizeof(ClientObj)))
   initBase[ClientObj](addr result.client.base, sizeof(CefClientT).csize_t)
@@ -345,9 +762,15 @@ proc clientCreate(): ptr ClientObj =
   result.client.getLifeSpanHandler = clientGetLifeSpanHandler
   result.client.getDisplayHandler = clientGetDisplayHandler
   result.client.getLoadHandler = clientGetLoadHandler
+  result.client.getDownloadHandler = clientGetDownloadHandler
+  result.client.getPermissionHandler = clientGetPermissionHandler
+  result.client.getKeyboardHandler = clientGetKeyboardHandler
   result.displayHandler = displayHandlerCreate(result)
   result.lifeSpanHandler = lifeSpanHandlerCreate(result)
   result.loadHandler = loadHandlerCreate(result)
+  result.downloadHandler = downloadHandlerCreate()
+  result.permissionHandler = permissionHandlerCreate()
+  result.keyboardHandler = keyboardHandlerCreate()
   result.refCount = 1
   if gClient == nil:
     gClient = result
@@ -359,7 +782,8 @@ proc clientCreate(): ptr ClientObj =
 proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
     runtimeStyle: CefRuntimeStyleT;
     initialShowState: CefShowStateT;
-    owner: ptr ClientObj): ptr WindowDelegateObj {.raises: [].}
+    owner: ptr ClientObj;
+    browserView2: ptr CefBrowserViewT = nil): ptr WindowDelegateObj {.raises: [].}
 
 proc browserViewDelegateGetRuntimeStyle(self: ptr CefBrowserViewDelegateT):
     CefRuntimeStyleT {.cdecl, raises: [].} =
@@ -390,7 +814,7 @@ proc browserViewDelegateOnPopupCreated(self: ptr CefBrowserViewDelegateT;
   1
 
 proc browserViewDelegateCreate(runtimeStyle: CefRuntimeStyleT;
-    owner: ptr ClientObj): ptr BrowserViewDelegateObj =
+    owner: ptr ClientObj): ptr BrowserViewDelegateObj {.raises: [].} =
   result = cast[ptr BrowserViewDelegateObj](
     allocShared0(sizeof(BrowserViewDelegateObj)))
   initBase[BrowserViewDelegateObj](addr result.delegate.base.base,
@@ -413,6 +837,14 @@ proc windowOnCreated(self: ptr CefWindowDelegateT;
   let delegate = cast[ptr WindowDelegateObj](self)
   if delegate.owner != nil:
     delegate.owner.window = window
+  if gTwoContexts:
+    var boxSettings: CefBoxLayoutSettingsT
+    boxSettings.size = sizeof(CefBoxLayoutSettingsT).csize_t
+    boxSettings.horizontal = 1
+    boxSettings.defaultFlex = 1
+    let layout = window.base.setToBoxLayout(addr window.base, addr boxSettings)
+    if layout != nil and delegate.owner != nil:
+      delegate.owner.layout = layout
   addRef(baseOf(delegate.browserView))
   window.base.addChildView(addr window.base, addr delegate.browserView.base)
   if delegate.initialShowState.int != CEF_SHOW_STATE_HIDDEN.int:
@@ -427,6 +859,9 @@ proc windowOnDestroyed(self: ptr CefWindowDelegateT;
   if delegate.browserView != nil:
     discard releaseRef(baseOf(delegate.browserView))
     delegate.browserView = nil
+  if delegate.browserView2 != nil:
+    discard releaseRef(baseOf(delegate.browserView2))
+    delegate.browserView2 = nil
   discard releaseRef(baseOf(window))
 
 proc windowCanResize(self: ptr CefWindowDelegateT;
@@ -483,7 +918,8 @@ proc windowGetPreferredSize(self: ptr CefViewDelegateT;
 proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
     runtimeStyle: CefRuntimeStyleT;
     initialShowState: CefShowStateT;
-    owner: ptr ClientObj): ptr WindowDelegateObj {.raises: [].} =
+    owner: ptr ClientObj;
+    browserView2: ptr CefBrowserViewT = nil): ptr WindowDelegateObj {.raises: [].} =
   result = cast[ptr WindowDelegateObj](allocShared0(sizeof(WindowDelegateObj)))
   initBase[WindowDelegateObj](addr result.delegate.base.base.base,
     sizeof(CefWindowDelegateT).csize_t)
@@ -499,6 +935,7 @@ proc windowDelegateCreate(browserView: ptr CefBrowserViewT;
   result.delegate.getWindowRuntimeStyle = windowGetRuntimeStyle
   result.delegate.base.base.getPreferredSize = windowGetPreferredSize
   result.browserView = browserView
+  result.browserView2 = browserView2
   result.owner = owner
   result.runtimeStyle = runtimeStyle
   result.initialShowState = initialShowState
@@ -529,6 +966,19 @@ proc bridgeEchoHandler(browserId: cint; request: string):
   discard browserId
   (response: "pong:" & request, success: true)
 
+proc makeRequestContext(cacheSuffix: string): ptr CefRequestContextT {.
+    raises: [].} =
+  var settings: CefRequestContextSettingsT
+  settings.size = sizeof(CefRequestContextSettingsT).csize_t
+  var baseDir = "/tmp"
+  try:
+    baseDir = getCurrentDir()
+  except Exception:
+    discard
+  var cachePath = initCefStringOrEmpty(baseDir & "/build/cef-cache/" & cacheSuffix)
+  settings.cachePath = cast[CefStringT](cachePath)
+  cefRequestContextCreateContext(addr settings, nil)
+
 proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     cdecl, raises: [].} =
   let commandLine = cefCommandLineGetGlobal()
@@ -551,9 +1001,36 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
   if commandLine.hasSwitch(commandLine, bridgeEventSwitch.unsafePtr()) != 0:
     gBridgeEventTest = true
     installBrowserBridge(addr gClient.client, bridgeEchoHandler)
+  var twoCtxSwitch = asciiString("two-contexts")
+  if commandLine.hasSwitch(commandLine, twoCtxSwitch.unsafePtr()) != 0:
+    gTwoContexts = true
+  var dlSwitch = asciiString("download-test")
+  if commandLine.hasSwitch(commandLine, dlSwitch.unsafePtr()) != 0:
+    gDownloadTest = true
+  var permSwitch = asciiString("permission-test")
+  if commandLine.hasSwitch(commandLine, permSwitch.unsafePtr()) != 0:
+    gPermissionTest = true
+  var kbSwitch = asciiString("keyboard-test")
+  if commandLine.hasSwitch(commandLine, kbSwitch.unsafePtr()) != 0:
+    gKeyboardTest = true
+  var schemeSwitch = asciiString("scheme-test")
+  if commandLine.hasSwitch(commandLine, schemeSwitch.unsafePtr()) != 0:
+    gSchemeTest = true
+    let factory = schemeFactoryCreateObj()
+    var schemeName = asciiString("nimtest")
+    var domainName = asciiString("local")
+    discard cefRegisterSchemeHandlerFactory(schemeName.unsafePtr(),
+      domainName.unsafePtr(), addr factory.factory)
+    # Factory ownership transferred to the registry; our creation ref
+    # is intentionally leaked (registry holds it for process lifetime).
+    url = asciiString("nimtest://local/hello")
 
   var browserSettings: CefBrowserSettingsT
   browserSettings.size = sizeof(CefBrowserSettingsT).csize_t
+
+  var secondContext: ptr CefRequestContextT = nil
+  if gTwoContexts:
+    secondContext = makeRequestContext("ctx-b")
 
   let browserViewDelegate =
     browserViewDelegateCreate(CEF_RUNTIME_STYLE_DEFAULT, gClient)
@@ -562,6 +1039,11 @@ proc bphOnContextInitialized(self: ptr CefBrowserProcessHandlerT) {.
     addr browserViewDelegate.delegate)
   doAssert browserView != nil
   gClient.browserView = browserView
+
+  if secondContext != nil:
+    # Ownership of our ref transfers to the client; the second
+    # BrowserView is created from it in OnWindowCreated.
+    gClient.context2 = secondContext
 
   let windowDelegate = windowDelegateCreate(browserView,
     CEF_RUNTIME_STYLE_DEFAULT, CEF_SHOW_STATE_NORMAL, gClient)
@@ -610,12 +1092,27 @@ proc appGetBrowserProcessHandler(self: ptr CefAppT): ptr CefBrowserProcessHandle
     return addr app.browserProcessHandler.handler
   nil
 
+proc appOnRegisterCustomSchemes(self: ptr CefAppT;
+    registrar: ptr CefSchemeRegistrarT) {.cdecl, raises: [].} =
+  discard self
+  # NOTE: CEF requires schemes to be registered identically in all
+  # processes; command-line switches are not reliably propagated to
+  # subprocess argv, so register unconditionally (the factory is only
+  # installed in scheme-test mode, in the browser process).
+  block:
+    var name = initCefStringAsciiOrEmpty("nimtest")
+    let options = (CEF_SCHEME_OPTION_STANDARD.int or
+      CEF_SCHEME_OPTION_LOCAL.int or CEF_SCHEME_OPTION_SECURE.int or
+      CEF_SCHEME_OPTION_FETCH_ENABLED.int).cint
+    discard registrar.addCustomScheme(registrar, name.unsafePtr(), options)
+
 proc appCreate(): ptr AppObj =
   result = cast[ptr AppObj](allocShared0(sizeof(AppObj)))
   initBase[AppObj](addr result.app.base, sizeof(CefAppT).csize_t)
   result.app.base.release = appRelease
   result.app.getBrowserProcessHandler = appGetBrowserProcessHandler
   installRenderBridge(addr result.app)
+  result.app.onRegisterCustomSchemes = appOnRegisterCustomSchemes
   result.browserProcessHandler = bphCreate()
   result.refCount = 1
 
