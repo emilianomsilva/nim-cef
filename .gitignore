@@ -1,0 +1,15 @@
+# Downloaded CEF binary distributions (see `nimble download_cef`)
+vendor/
+
+# Build outputs
+build/
+nimcache/
+*.exe
+/tests/t_layout
+/tests/t_strings
+/examples/cefsimple_minimal
+
+# c2nim staging area used by tools/generate_bindings.nim
+cef/raw/.stage/
+/tools/download_cef
+/tools/generate_bindings

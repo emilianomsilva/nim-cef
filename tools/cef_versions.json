@@ -1,0 +1,36 @@
+{
+  "cefVersion": "158.0.7+g8900448+chromium-158.0.8127.108",
+  "source": "https://cef-builds.spotifycdn.com/",
+  "distributions": {
+    "linux64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linux64_minimal.tar.bz2",
+      "sha1": "8254a68ce46a6eff19c76ad964dcab5f5d50b02d",
+      "size": 339832832
+    },
+    "linuxarm64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linuxarm64_minimal.tar.bz2",
+      "sha1": "3631929f252895b585ed044fa4c3ee26d1d6727d",
+      "size": 435642106
+    },
+    "windows64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windows64_minimal.tar.bz2",
+      "sha1": "2b5634cb982bdac9463a161e009240fcb2601726",
+      "size": 181219954
+    },
+    "windowsarm64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_windowsarm64_minimal.tar.bz2",
+      "sha1": "070e9ff0131b1e973848aebaccf9711ce5491b08",
+      "size": 174242410
+    },
+    "macosx64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosx64_minimal.tar.bz2",
+      "sha1": "7bbdda4e68b311ad5b62aa163b64e3afbfd870c1",
+      "size": 149281486
+    },
+    "macosarm64": {
+      "file": "cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_macosarm64_minimal.tar.bz2",
+      "sha1": "065a3f6ef3b792f634a000043e66904435a40b9f",
+      "size": 140860980
+    }
+  }
+}

@@ -1,0 +1,23 @@
+# Package
+# NOTE: the repository/folder is "nim-cef", but Nimble package names
+# cannot contain '-'; the published package name is "cefnim".
+
+version       = "0.1.0"
+author        = "Emiliano M. Silva"
+description   = "Modern Nim bindings for the Chromium Embedded Framework (CEF), generated from CEF's C API"
+license       = "MIT"
+installExt    = @["nim"]
+installDirs   = @["cef"]
+
+# Dependencies
+requires "nim >= 2.0.0"
+
+task download_cef, "Download the pinned CEF binary distribution":
+  exec "nim c -r tools/download_cef.nim"
+
+task generate, "Regenerate cef/raw/cef_all.nim from the CEF C API headers":
+  exec "nim c -r tools/generate_bindings.nim"
+
+task test, "Build and run tests":
+  exec "nim c -r tests/t_layout.nim"
+  exec "nim c -r tests/t_strings.nim"

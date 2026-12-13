@@ -1,0 +1,124 @@
+# nim-cef
+
+Modern Nim bindings for the [Chromium Embedded Framework (CEF)](https://chromiumembedded.github.io/cef/),
+generated from CEF's C API. Clean-room successor to the unmaintained
+nimCEF (CEF3/Chromium 54 era): the raw layer is regenerated from a pinned
+modern CEF distribution, and the safe layer is designed for Nim 2.x.
+
+**Status:** bindings milestone complete. The raw C API layer compiles
+strict-clean, all 70 verified struct sizes match the C headers, the
+string core is tested, and `examples/cefsimple_minimal.nim` (a port of
+upstream's `cefsimple_capi` Views example) loads a real page and shuts
+down gracefully. CEF **158.0.7+g8900448+chromium-158.0.8127.108** is
+pinned; Linux x86_64 is verified, other platforms are wired up but not
+yet exercised. The Artyplexer multiplexer will be built on this library
+later.
+
+## Quickstart
+
+Requires Nim ≥ 2.0 and a C compiler.
+
+```sh
+nimble download_cef   # fetch + verify + extract the pinned CEF distribution into vendor/
+nimble test           # layout + string tests (strict mode, see below)
+nim c -r examples/cefsimple_minimal.nim --url=https://example.com --quit-after-ms=3000
+```
+
+`config.nims` locates the CEF distribution at
+`vendor/cef_binary_<version>_<platform>_minimal` (or `$CEF_DIR` if set)
+and adds the include/link flags. Consumers outside this repo pass their
+own, e.g.:
+
+```sh
+nim c --path:/path/to/nim-cef \
+      --passC:"-I/path/to/cef_binary_..._linux64_minimal" \
+      --passL:"-L/path/to/cef_binary_..._linux64_minimal/Release -lcef -Wl,-rpath,/path/to/cef_binary_..._linux64_minimal/Release" \
+      myapp.nim
+```
+
+## Strict mode
+
+Everything in this repo compiles with **all warnings and all meaningful
+hints promoted to errors**, plus `--styleCheck:usages` at error level
+(see the strict block in `config.nims`). There is no `--hints:off`
+anywhere in the build. If the compiler warns, the build fails — fix the
+code (or the generator, for generated code), don't suppress.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `cef/raw/cef_all.nim` | Generated raw bindings: every CEF C API type/proc for the pinned version, amalgamated into one module with unified type section. **Do not edit by hand.** |
+| `cef/core/strings.nim` | RAII `CefString` (UTF-16) wrapper + userfree helpers |
+| `cef/core/refs.nim` | Refcount helpers (`addRef`/`releaseRef`/`baseOf`) |
+| `cef.nim` | Aggregate module: `import cef` re-exports raw + core |
+| `tools/generate_bindings.nim` | Regenerates `cef/raw/cef_all.nim` with c2nim + fixup pipeline |
+| `tools/layout_probe.c` | C probe printing `sizeof()` for bound structs |
+| `tools/download_cef.nim` | Downloads/verifies/extracts the pinned CEF distribution |
+| `tools/cef_versions.json` | Pinned versions + SHA-1s per platform |
+| `tests/t_layout.nim` | Asserts Nim `sizeof()` == C `sizeof()` for 70 structs |
+| `tests/t_strings.nim` | Exercises the string core against libcef |
+| `examples/cefsimple_minimal.nim` | Views window + BrowserView demo (graceful `--quit-after-ms`) |
+
+## How the bindings are generated
+
+CEF ships a generated C API (`include/capi/*.h`, mirroring its C++
+API). `tools/generate_bindings.nim`:
+
+1. Runs [c2nim](https://github.com/nim-lang/c2nim) per header
+   (`--header --nep1 --cdecl --skipinclude`, with `CEF_CALLBACK` and
+   `CEF_EXPORT` defined away).
+2. Merges everything into one module with a single `type` section
+   (CEF headers reference each other cyclically; Nim modules cannot
+   have import cycles, but one type section can declare mutually
+   recursive types).
+3. Applies fixups: unwraps `when cef_Api_Added/Removed` and
+   `when defined(os_*)` blocks for the pinned version/host, rewrites
+   enums as `distinct cint` + consts (Nim forbids duplicate enum
+   values), renames style-insensitive collisions, synthesizes the
+   handful of types c2nim drops (e.g. all of `cef_types_input.h`,
+   hand-transcribed), and marks every C proc `{.raises: [].}`.
+4. Strips `header:` pragmas and `importc` from *type* declarations:
+   the raw layer is self-contained (Nim emits its own struct
+   definitions, verified by the layout test) and links `libcef`
+   directly. This avoids C compile conflicts from `const`-ness, which
+   Nim's `ptr` cannot express. Procs keep `importc` symbol names.
+5. Compiles `tools/layout_probe.c` against the distribution and emits
+   `tests/layout_expected.nim` used by `tests/t_layout.nim`.
+
+To bump CEF: update `tools/cef_versions.json` (new version + SHA-1s
+from the [CEF builds index](https://cef-builds.spotifycdn.com/index.json)),
+the pinned version constants in `config.nims` /
+`tools/generate_bindings.nim`, then `nimble download_cef &&
+nimble generate && nimble test`, fixing any new c2nim quirks in the
+generator's fixup pipeline (never by editing generated output).
+
+## Design notes / gotchas found while building this
+
+- **Ownership is per-function, not uniform.** Empirically on CEF 158:
+  `CefBrowserView::GetBrowser` and `CefBrowser::GetHost` transfer a new
+  reference (release them), while `cef_browser_view_get_for_browser`
+  and `CefView::GetWindow` return borrowed pointers (releasing them
+  frees the window/browser). The example's display handler therefore
+  doesn't use them; track your own browser↔window associations instead.
+- **Callback parameters** are +1 references owned by the callback:
+  release them before returning (as upstream's `cefsimple_capi` does).
+- **Handler objects** must initialize all four base fields (`size`,
+  `add_ref`, `release`, `has_one_ref`, `has_at_least_one_ref`) — a null
+  `has_at_least_one_ref` crashes inside CEF during ordinary refcount
+  checks. See `initBase` in the example.
+- **Linux ICU staging:** CEF looks for `icudtl.dat` next to `libcef.so`,
+  but the minimal distribution ships it under `Resources/`.
+  `tools/download_cef.nim` symlinks the resource files into `Release/`
+  for development. Real deployments stage a flat runtime directory
+  (exe + `libcef.so` + resources + `locales/` + sandbox helper).
+- `CefMessageRouter` has **no C API** (it's a C++ wrapper-library
+  class). The planned bridge for guest↔host JS is a pure-Nim
+  mini-router over `CefV8Handler` + `CefProcessMessage` (both bound
+  here). Not yet implemented.
+
+## License
+
+MIT (see `LICENSE`). Generated bindings are derived from CEF's BSD
+3-clause headers; Chromium is a trademark of Google LLC. Not affiliated
+with Google or the CEF project.

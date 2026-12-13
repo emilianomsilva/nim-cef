@@ -1,0 +1,1032 @@
+## Regenerates cef/raw/cef_all.nim from the pinned CEF distribution's
+## generated C API headers.
+##
+## Pipeline: c2nim (with CEF_CALLBACK/CEF_EXPORT defined away) converts each
+## header separately; this tool then merges the results into a single raw
+## module with one unified `type` block. Amalgamation is deliberate: CEF
+## headers reference each other cyclically (browser <-> client <-> handlers),
+## which Nim modules cannot (`import` cycles are illegal), but a single
+## type section can declare everything mutually.
+##
+## Usage:
+##   nim c -r tools/generate_bindings.nim [--cef-dir=PATH]
+##
+## Requires: c2nim on PATH (or $C2NIM), and a downloaded CEF distribution
+## (`nimble download_cef`).
+
+import std/[os, osproc, sets, strutils, tables]
+
+const CefVersion = "158.0.7+g8900448+chromium-158.0.8127.108"
+
+proc platformTag(): string =
+  when defined(linux) and defined(arm64): "linuxarm64"
+  elif defined(linux): "linux64"
+  elif defined(windows) and defined(arm64): "windowsarm64"
+  elif defined(windows): "windows64"
+  elif defined(macosx) and defined(arm64): "macosarm64"
+  elif defined(macosx): "macosx64"
+  else: static: raise newException(ValueError, "unsupported platform")
+
+proc findC2nim(): string =
+  let env = getEnv("C2NIM")
+  if env.len > 0: return env
+  result = findExe("c2nim")
+  if result.len == 0:
+    let home = getEnv("HOME")
+    if fileExists(home / ".nimble/bin/c2nim"):
+      result = home / ".nimble/bin/c2nim"
+
+# Headers in dependency order (by-value base embeddings first). Paths are
+# relative to the CEF distribution's include/ directory.
+proc headerList(): seq[string] =
+  result = @[
+    "internal/cef_string_types.h",
+    "internal/cef_string_list.h",
+    "internal/cef_string_map.h",
+    "internal/cef_string_multimap.h",
+    "internal/cef_time.h",
+    "internal/cef_types_geometry.h",
+    "internal/cef_types_content_settings.h",
+    "internal/cef_types_input.h",
+    "internal/cef_types_osr.h",
+    "internal/cef_types_runtime.h",
+    "internal/cef_types_color.h",
+  ]
+  when defined(linux):
+    result.add "internal/cef_types_linux.h"
+  elif defined(windows):
+    result.add "internal/cef_types_win.h"
+  elif defined(macosx):
+    result.add "internal/cef_types_mac.h"
+  result.add @[
+    "internal/cef_types.h",
+    "capi/cef_base_capi.h",
+    "capi/cef_callback_capi.h",
+    "capi/cef_values_capi.h",
+    "capi/cef_string_visitor_capi.h",
+    "capi/cef_task_capi.h",
+    "capi/cef_thread_capi.h",
+    "capi/cef_command_line_capi.h",
+    "capi/cef_frame_capi.h",
+    "capi/cef_browser_capi.h",
+    "capi/cef_request_capi.h",
+    "capi/cef_request_context_capi.h",
+    "capi/cef_request_context_handler_capi.h",
+    "capi/cef_cookie_capi.h",
+    "capi/cef_response_capi.h",
+    "capi/cef_stream_capi.h",
+    "capi/cef_resource_handler_capi.h",
+    "capi/cef_scheme_capi.h",
+    "capi/cef_resource_bundle_handler_capi.h",
+    "capi/cef_download_item_capi.h",
+    "capi/cef_download_handler_capi.h",
+    "capi/cef_permission_handler_capi.h",
+    "capi/cef_v8_capi.h",
+    "capi/cef_process_message_capi.h",
+    "capi/cef_shared_process_message_builder_capi.h",
+    "capi/cef_media_router_capi.h",
+    "capi/cef_auth_callback_capi.h",
+    "capi/cef_life_span_handler_capi.h",
+    "capi/cef_display_handler_capi.h",
+    "capi/cef_load_handler_capi.h",
+    "capi/cef_keyboard_handler_capi.h",
+    "capi/cef_focus_handler_capi.h",
+    "capi/cef_context_menu_handler_capi.h",
+    "capi/cef_menu_model_capi.h",
+    "capi/cef_menu_model_delegate_capi.h",
+    "capi/cef_dialog_handler_capi.h",
+    "capi/cef_jsdialog_handler_capi.h",
+    "capi/cef_drag_handler_capi.h",
+    "capi/cef_drag_data_capi.h",
+    "capi/cef_find_handler_capi.h",
+    "capi/cef_command_handler_capi.h",
+    "capi/cef_frame_handler_capi.h",
+    "capi/cef_request_handler_capi.h",
+    "capi/cef_resource_request_handler_capi.h",
+    "capi/cef_audio_handler_capi.h",
+    "capi/cef_dom_capi.h",
+    "capi/cef_navigation_entry_capi.h",
+    "capi/cef_preference_capi.h",
+    "capi/cef_print_handler_capi.h",
+    "capi/cef_print_settings_capi.h",
+    "capi/cef_registration_capi.h",
+    "capi/cef_render_handler_capi.h",
+    "capi/cef_response_filter_capi.h",
+    "capi/cef_shared_memory_region_capi.h",
+    "capi/cef_ssl_info_capi.h",
+    "capi/cef_ssl_status_capi.h",
+    "capi/cef_urlrequest_capi.h",
+    "capi/cef_accessibility_handler_capi.h",
+    "capi/cef_devtools_message_observer_capi.h",
+    "capi/cef_image_capi.h",
+    "capi/cef_input_handler_capi.h",
+    "capi/cef_input_event_utils_capi.h",
+    "capi/cef_unresponsive_process_callback_capi.h",
+    "capi/cef_x509_certificate_capi.h",
+    "capi/cef_client_capi.h",
+    "capi/cef_browser_process_handler_capi.h",
+    "capi/cef_render_process_handler_capi.h",
+    "capi/cef_app_capi.h",
+    "capi/views/cef_view_capi.h",
+    "capi/views/cef_view_delegate_capi.h",
+    "capi/views/cef_layout_capi.h",
+    "capi/views/cef_box_layout_capi.h",
+    "capi/views/cef_fill_layout_capi.h",
+    "capi/views/cef_panel_capi.h",
+    "capi/views/cef_panel_delegate_capi.h",
+    "capi/views/cef_window_capi.h",
+    "capi/views/cef_window_delegate_capi.h",
+    "capi/views/cef_browser_view_capi.h",
+    "capi/views/cef_browser_view_delegate_capi.h",
+    "capi/views/cef_button_capi.h",
+    "capi/views/cef_button_delegate_capi.h",
+    "capi/views/cef_label_button_capi.h",
+    "capi/views/cef_menu_button_capi.h",
+    "capi/views/cef_menu_button_delegate_capi.h",
+    "capi/views/cef_textfield_capi.h",
+    "capi/views/cef_textfield_delegate_capi.h",
+    "capi/views/cef_scroll_view_capi.h",
+    "capi/views/cef_overlay_controller_capi.h",
+    "capi/views/cef_display_capi.h",
+  ]
+
+# Types c2nim cannot extract from the CEF headers (macro-generated enums,
+# platform typedefs). Aliases are inserted only when the real declaration
+# is absent from the generated output. All are `cint`-sized in the C API.
+const PreludeAliases = [
+  ("Char16T", "uint16"),
+  ("CefStringT", "CefStringUtf16T"),
+  ("CefCharT", "Char16T"),
+  ("CefStringUserfreeT", "ptr CefStringUtf16T"),
+  ("CefErrorCodeT", "cint"),
+  ("CefWindowOpenDispositionT", "cint"),
+  ("CefPermissionRequestTypesT", "cint"),
+  ("CefPostDataElementTypeT", "cint"),
+  ("CefChannelLayoutT", "cint"),
+  ("CefChromePageActionIconTypeT", "cint"),
+  ("CefChromeToolbarButtonTypeT", "cint"),
+  ("CefTaskTypeT", "cint"),
+  ("CefThreadIdT", "cint"),
+  ("CefColorT", "uint32"),
+  ("CefContentSettingTypesT", "cint"),
+  ("CefContentSettingValuesT", "cint"),
+  ("CefCursorHandleT", "pointer"),
+  ("CefEventHandleT", "pointer"),
+  ("CefEventFlagsT", "uint32"),
+  ("CefPlatformThreadIdT", "int"),
+  ("CefPointerTypeT", "cint"),
+  ("CefKeyEventTypeT", "cint"),
+  ("CefMouseButtonTypeT", "cint"),
+  ("CefWindowHandleT", "pointer"),
+  ("CefAcceleratedPaintInfoT", "CefAcceleratedPaintInfoCommonT"),
+  ("CefGestureInputEventTypeT", "cint"),
+  ("CefGestureDeviceT", "cint"),
+  ("CefGestureScrollUnitsT", "cint"),
+  ("CefWheelEventPhaseT", "cint"),
+  ("CefMouseInputEventTypeT", "cint"),
+  ("CefTerminationStatusT", "cint"),
+  ("UintptrT", "csize_t"),
+  ("IntptrT", "int"),
+  ("TimeT", "int"),
+  ("Int8T", "int8"),
+  ("Uint8T", "uint8"),
+  ("Int16T", "int16"),
+  ("Uint16T", "uint16"),
+  ("Int32T", "int32"),
+  ("Uint32T", "uint32"),
+  ("Int64T", "int64"),
+  ("Uint64T", "uint64"),
+]
+
+# Opaque impl structs for the string container types, whose definitions
+# c2nim drops (they are only declared, never defined, in the headers); plus
+# hand-transcribed structs from internal/cef_types_input.h, which c2nim
+# ignores wholesale. Layouts verified by tests/t_layout.nim.
+const PreludeImplTypes = [
+  "  CefStringListImplT* {.importc: \"cef_string_list_t\", header: \"include/internal/cef_string_list.h\", bycopy.} = object\n",
+  "  CefStringMapImplT* {.importc: \"cef_string_map_t\", header: \"include/internal/cef_string_map.h\", bycopy.} = object\n",
+  "  CefStringMultimapImplT* {.importc: \"cef_string_multimap_t\", header: \"include/internal/cef_string_multimap.h\", bycopy.} = object\n",
+  "  CefMouseInputEventT* {.importc: \"cef_mouse_input_event_t\", header: \"include/internal/cef_types_input.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    `type`*: CefMouseInputEventTypeT\n" &
+    "    modifiers*: uint32\n" &
+    "    timestamp*: int64\n" &
+    "    x*: float32\n    y*: float32\n    screenX*: float32\n    screenY*: float32\n" &
+    "    button*: CefMouseButtonTypeT\n" &
+    "    clickCount*: int32\n" &
+    "    pointerType*: CefPointerTypeT\n" &
+    "    pointerId*: int32\n" &
+    "    pressure*: float32\n" &
+    "    tiltX*: float64\n    tiltY*: float64\n" &
+    "    tangentialPressure*: float32\n" &
+    "    twist*: int32\n" &
+    "    movementX*: int32\n    movementY*: int32\n" &
+    "    isRawMovementEvent*: int32\n" &
+    "    deviceId*: int32\n" &
+    "    menuSourceType*: int32\n",
+  "  CefGestureInputEventT* {.importc: \"cef_gesture_input_event_t\", header: \"include/internal/cef_types_input.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    `type`*: CefGestureInputEventTypeT\n" &
+    "    modifiers*: uint32\n" &
+    "    timestamp*: int64\n" &
+    "    x*: float32\n    y*: float32\n    screenX*: float32\n    screenY*: float32\n" &
+    "    sourceDevice*: CefGestureDeviceT\n" &
+    "    primaryPointerType*: CefPointerTypeT\n" &
+    "    primaryUniqueTouchEventId*: uint32\n" &
+    "    uniqueTouchEventId*: uint32\n" &
+    "    isSourceTouchEventSetBlocking*: int32\n" &
+    "    tapCount*: int32\n" &
+    "    width*: float32\n    height*: float32\n" &
+    "    deltaX*: float32\n    deltaY*: float32\n" &
+    "    deltaXUnconstrained*: float32\n    deltaYUnconstrained*: float32\n" &
+    "    deltaUnits*: CefGestureScrollUnitsT\n" &
+    "    inertialPhase*: int32\n" &
+    "    pointerCount*: int32\n" &
+    "    scale*: float32\n" &
+    "    velocityX*: float32\n    velocityY*: float32\n" &
+    "    targetViewport*: int32\n" &
+    "    preventBoosting*: int32\n" &
+    "    needsWheelEvent*: int32\n" &
+    "    zoomDisabled*: int32\n" &
+    "    synthetic*: int32\n" &
+    "    cursorControl*: int32\n",
+  "  CefKeyboardInputEventT* {.importc: \"cef_keyboard_input_event_t\", header: \"include/internal/cef_types_input.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    `type`*: CefKeyEventTypeT\n" &
+    "    modifiers*: uint32\n" &
+    "    timestamp*: int64\n" &
+    "    domCode*: uint32\n" &
+    "    domKey*: uint32\n" &
+    "    windowsKeyCode*: cint\n" &
+    "    isSystemKey*: cint\n" &
+    "    text*: array[4, Char16T]\n" &
+    "    unmodifiedText*: array[4, Char16T]\n",
+  "  CefInputEventContextT* {.importc: \"cef_input_event_context_t\", header: \"include/internal/cef_types_input.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    focusOnEditableField*: cint\n" &
+    "    osEvent*: CefEventHandleT\n",
+  "  CefWheelInputEventT* {.importc: \"cef_wheel_input_event_t\", header: \"include/internal/cef_types_input.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    modifiers*: uint32\n" &
+    "    timestamp*: int64\n" &
+    "    x*: float32\n    y*: float32\n    screenX*: float32\n    screenY*: float32\n" &
+    "    deltaX*: float32\n    deltaY*: float32\n" &
+    "    wheelTicksX*: float32\n    wheelTicksY*: float32\n" &
+    "    deltaUnits*: CefGestureScrollUnitsT\n" &
+    "    phase*: CefWheelEventPhaseT\n" &
+    "    momentumPhase*: CefWheelEventPhaseT\n" &
+    "    railsMode*: int32\n" &
+    "    accelerationRatioX*: float32\n    accelerationRatioY*: float32\n",
+]
+
+# Fields that exist in the CEF 158 binary structs but that c2nim drops
+# because they sit under `#if CEF_API_ADDED(CEF_EXPERIMENTAL)` in the C
+# headers, which its preprocessor evaluates as false. Inserted at the end
+# of the named type's field list (their C position is last).
+const FieldInsertions = [
+  ("CefBrowserHostT",
+   "    setAxViewportCollapse*: proc (self: ptr CefBrowserHostT; enabled: cint) {.cdecl.}\n"),
+]
+
+# Hand-declared here because c2nim ignores every declaration in
+# cef_string_types.h (the CEF_EXPORT form used there). These are stable,
+# exported by libcef itself, and used by cef/core/strings.nim.
+const StringProcs = """
+proc cefStringUtf16Set*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf16T; copy: cint): cint {.
+  importc: "cef_string_utf16_set", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16Clear*(str: ptr CefStringUtf16T) {.
+  importc: "cef_string_utf16_clear", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16Cmp*(str1: ptr CefStringUtf16T;
+    str2: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf16_cmp", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16ToUtf8*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf8T): cint {.
+  importc: "cef_string_utf16_to_utf8", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringAsciiToUtf16*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_ascii_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf8ToUtf16*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf8_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeUtf16Alloc*(): CefStringUserfreeUtf16T {.
+  importc: "cef_string_userfree_utf16_alloc", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeUtf16Free*(str: CefStringUserfreeUtf16T) {.
+  importc: "cef_string_userfree_utf16_free", header: "include/internal/cef_string_types.h", cdecl.}
+
+template cef_string_utf16_set*(src, srcLen, output, copyFlag: untyped): untyped =
+  cefStringUtf16Set(src, srcLen, output, copyFlag)
+template cef_string_utf16_clear*(str: untyped): untyped =
+  cefStringUtf16Clear(str)
+template cef_string_utf16_cmp*(a, b: untyped): untyped =
+  cefStringUtf16Cmp(a, b)
+template cef_string_utf16_to_utf8*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToUtf8(src, srcLen, output)
+template cef_string_ascii_to_utf16*(src, srcLen, output: untyped): untyped =
+  cefStringAsciiToUtf16(src, srcLen, output)
+template cef_string_clear*(str: untyped): untyped =
+  cefStringUtf16Clear(str)
+template cef_string_from_ascii*(src, srcLen, output: untyped): untyped =
+  cefStringAsciiToUtf16(src, srcLen, output)
+template cef_string_copy*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16Set(src, srcLen, output, 1)
+"""
+
+# Hand-declared from include/cef_api_hash.h (no C API header exists for it).
+# CEF_API_VERSION in the pinned distribution is CEF_API_VERSION_EXPERIMENTAL.
+const ExtraProcs = """
+const CefApiVersion* = 999999
+
+proc cefApiHash*(version: cint; unused: csize_t): cint {.
+  importc: "cef_api_hash", header: "include/cef_api_hash.h", raises: [].}
+"""
+
+type BlockKind = enum bkType, bkConst, bkProc, bkSkip
+
+proc blockKindOf(line: string): BlockKind =
+  if line == "type" or line.startsWith("type ") or line.startsWith("type\t"):
+    bkType
+  elif line == "const" or line.startsWith("const "):
+    bkConst
+  elif line.startsWith("proc ") or line.startsWith("func ") or
+      line.startsWith("template "):
+    bkProc
+  else:
+    bkSkip
+
+proc isBlockStart(line: string): bool =
+  line.startsWith("type") or line == "const" or line.startsWith("const ") or
+    line.startsWith("proc ") or line.startsWith("func ") or
+    line.startsWith("template ") or line.startsWith("when ") or
+    line.startsWith("import") or line.startsWith("var ")
+
+proc entryName(line: string): string =
+  ## First identifier of an indented type-entry line, sans `*`.
+  var i = 0
+  while i < line.len and line[i] == ' ': inc i
+  let start = i
+  while i < line.len and (line[i].isAlphaAscii or line[i].isDigit or line[i] == '_'): inc i
+  result = line[start ..< i]
+
+proc isEntryStart(line: string): bool =
+  ## `  Identifier...` at exactly indent 2 (a new type entry in c2nim output).
+  line.len > 2 and line[0] == ' ' and line[1] == ' ' and line[2] != ' ' and
+    (line[2].isAlphaAscii or line[2] == '_') and not line.strip().startsWith("#")
+
+proc procNameOf(line: string): string =
+  ## Name of a `proc`/`func`/`template` declaration line, or "".
+  for kw in ["proc ", "func ", "template "]:
+    if line.startsWith(kw):
+      var i = kw.len
+      let start = i
+      while i < line.len and (line[i].isAlphaAscii or line[i].isDigit or line[i] == '_'):
+        inc i
+      return line[start ..< i]
+  result = ""
+
+proc stripHeaderPragmas(text: string): string =
+  ## Remove every `header: "..."` pragma entry. The raw layer is
+  ## self-contained: Nim emits its own declarations (verified against the
+  ## C layout by tests/t_layout.nim) and links libcef directly. Including
+  ## the CEF headers instead would clash on `const`-ness, which Nim's
+  ## `ptr` cannot express.
+  result = text
+  while true:
+    let hpos = result.find("header: \"")
+    if hpos < 0: break
+    let quoteEnd = result.find('"', hpos + 9)
+    if quoteEnd < 0: break
+    var cutStart = hpos
+    var j = hpos - 1
+    while j >= 0 and result[j] in {' ', '\t', '\n', '\r'}: dec j
+    var cutEnd = quoteEnd + 1
+    if j >= 0 and result[j] == ',':
+      cutStart = j
+    else:
+      var k = quoteEnd + 1
+      while k < result.len and result[k] in {' ', '\t', '\n', '\r'}: inc k
+      if k < result.len and result[k] == ',':
+        cutEnd = k + 1
+    result = result[0 ..< cutStart] & result[cutEnd .. ^1]
+
+proc stripTypeImportc(text: string): string =
+  ## Remove `importc: "..."` from type declarations in the merged type
+  ## section. Types become plain Nim object types (emitted by the Nim
+  ## compiler with matching layout, verified by tests/t_layout.nim),
+  ## which keeps cross-module use consistent without C headers. Procs
+  ## keep their `importc` symbol names.
+  var inTypes = false
+  var inHeader = false
+  var outLines: seq[string]
+  for line in text.splitLines():
+    if line == "type":
+      inTypes = true
+      outLines.add line
+      continue
+    if inTypes and (line == "const" or line.startsWith("proc ") or
+        line.startsWith("func ") or line.startsWith("template ")):
+      inTypes = false
+    if not inTypes:
+      outLines.add line
+      continue
+    let indent = line.len - line.strip(leading = true).len
+    if indent == 2 and not line.strip().startsWith("#"):
+      inHeader = true
+    if not inHeader:
+      outLines.add line
+      continue
+    var l = line
+    while true:
+      let i = l.find("importc: \"")
+      if i < 0: break
+      let q = l.find('"', i + 10)
+      if q < 0: break
+      var cutStart = i
+      var cutEnd = q + 1
+      var k = cutEnd
+      while k < l.len and l[k] == ' ': inc k
+      if k < l.len and l[k] == ',':
+        cutEnd = k + 1
+        while cutEnd < l.len and l[cutEnd] == ' ': inc cutEnd
+      else:
+        var j = i - 1
+        while j >= 0 and l[j] == ' ': dec j
+        if j >= 0 and l[j] == ',':
+          cutStart = j
+      l = l[0 ..< cutStart] & l[cutEnd .. ^1]
+    l = l.replace("{.}", "")
+    l = l.replace("{..}", "")
+    l = l.replace("{}", "")
+    if l.strip() == "{.":
+      continue
+    outLines.add l
+    if "= object" in l or l.strip().endsWith("="):
+      inHeader = false
+  result = outLines.join("\n")
+
+when isMainModule:
+  let rootDir = parentDir(parentDir(paramStr(0).absolutePath))
+  var cefDir = getEnv("CEF_DIR")
+  if cefDir.len == 0:
+    cefDir = rootDir / "vendor" /
+      ("cef_binary_" & CefVersion & "_" & platformTag() & "_minimal")
+  for i in 1 ..< paramCount():
+    let arg = paramStr(i)
+    if arg.startsWith("--cef-dir="):
+      cefDir = arg.split("=", 2)[1]
+  if not dirExists(cefDir / "include"):
+    echo "nim-cef: CEF distribution not found at ", cefDir
+    echo "nim-cef: run `nimble download_cef`"
+    quit(1)
+
+  let c2nim = findC2nim()
+  if c2nim.len == 0:
+    echo "nim-cef: c2nim not found (install with `nimble install c2nim`)"
+    quit(1)
+
+  let stageDir = rootDir / "cef" / "raw" / ".stage"
+  removeDir(stageDir)
+  createDir(stageDir)
+
+  let headers = headerList()
+  var headerPathByBase = initTable[string, string]()
+  for rel in headers:
+    headerPathByBase[rel.extractFilename] = "include/" & rel
+
+  # ---- run c2nim per header ----
+  for rel in headers:
+    let base = rel.extractFilename.replace(".h", "") & ".nim"
+    let outPath = stageDir / base
+    var extraFlags = ""
+    if rel.endsWith("cef_types_linux.h"): extraFlags = " --assumedef:OS_LINUX"
+    elif rel.endsWith("cef_types_win.h"): extraFlags = " --assumedef:OS_WIN"
+    elif rel.endsWith("cef_types_mac.h"): extraFlags = " --assumedef:OS_MAC"
+    let cmd = c2nim.quoteShell & " --header --nep1 --cdecl --skipinclude" &
+      " --def:CEF_CALLBACK= --def:CEF_EXPORT=" & extraFlags &
+      " -o:" & outPath.quoteShell & " " & (cefDir / "include" / rel).quoteShell
+    let (outp, rc) = execCmdEx(cmd)
+    if rc != 0:
+      echo "nim-cef: c2nim failed for ", rel, "\n", outp
+      quit(1)
+    echo "  generated ", base
+
+  # ---- merge ----
+  var typeEntries: seq[string]        # each entry: full text incl. comments
+  var seenTypes = initHashSet[string]()
+  var constBlocks: seq[string]
+  var procBlocks: seq[string]
+  var seenProcs = initHashSet[string]()
+
+
+  proc fixHeaderPragmas(text: string): string =
+    result = text
+    for base, path in headerPathByBase:
+      result = result.replace("header: \"" & base & "\"",
+        "header: \"" & path & "\"")
+    # c2nim lowercases the leading letter of `char16_t`; normalize to the
+    # alias defined in the prelude.
+    result = result.replace("char16T", "Char16T")
+    result = result.replace("ptr cefStringListT", "ptr CefStringListImplT")
+    result = result.replace("ptr cefStringMapT", "ptr CefStringMapImplT")
+    result = result.replace("ptr cefStringMultimapT", "ptr CefStringMultimapImplT")
+    # Normalize stdint manglings (uint32_t -> uint32T in some contexts) to
+    # the prelude aliases, whole-word only.
+    proc replaceWord(text, word, repl: string): string =
+      result = ""
+      var i = 0
+      while i < text.len:
+        if text[i].isAlphaAscii or text[i] == '_':
+          var j = i
+          while j < text.len and (text[j].isAlphaAscii or text[j].isDigit or text[j] == '_'):
+            inc j
+          let tok = text[i ..< j]
+          result.add(if tok == word: repl else: tok)
+          i = j
+        else:
+          result.add text[i]
+          inc i
+    for w in ["uint8T", "uint16T", "uint32T", "uint64T", "int8T", "int16T",
+              "int32T", "int64T", "uintptrT", "intptrT"]:
+      result = replaceWord(result, w, w[0].toUpperAscii & w[1 .. ^1])
+    result = replaceWord(result, "CefErrorcodeT", "CefErrorCodeT")
+    result = replaceWord(result, "CefPostdataelementTypeT", "CefPostDataElementTypeT")
+    result = replaceWord(result, "uint_Max", "(-1)")
+    # Unwrap c2nim `when` blocks for the pinned CEF 158 / host platform:
+    #   when cef_Api_Added(N)     -> keep branch iff N <= 15800
+    #   when cef_Api_Removed(N)   -> keep branch iff N > 15800 (else-branch)
+    #   when defined(os_Linux)   -> keep iff matching host OS
+    #   when defined(<other>)    -> drop branch (keep else), e.g. cef_X11
+    #   when <anything else>     -> keep branch
+    # Kept lines are dedented by 2 per kept frame; a leading `var ` on
+    # object fields (invalid in Nim) is stripped.
+    type WhenFrame = object
+      indent: int
+      active: bool
+    proc isHostDefine(id: string): bool =
+      when defined(linux):
+        return id in ["os_Linux", "OS_LINUX", "linux", "unix"]
+      elif defined(windows):
+        return id in ["os_Win", "OS_WIN", "windows", "win"]
+      elif defined(macosx):
+        return id in ["os_Mac", "OS_MAC", "macosx", "unix"]
+      else:
+        false
+    proc evalWhen(cond: string): bool =
+      # cond is the text after `when `, without the trailing colon.
+      if cond.startsWith("cef_Api_Added("):
+        let inner = cond[14 .. ^2]
+        if inner == "cef_Experimental":
+          return false
+        let n = parseInt(inner.strip())
+        return n <= 15800
+      if cond.startsWith("cef_Api_Removed("):
+        let inner = cond[16 .. ^2]
+        if inner == "cef_Experimental":
+          return true
+        let n = parseInt(inner.strip())
+        return n > 15800
+      if cond.startsWith("not defined(") and cond.endsWith(")"):
+        let id = cond[12 .. ^2]
+        return not isHostDefine(id)
+      if cond.startsWith("defined(") and cond.endsWith(")"):
+        let id = cond[8 .. ^2]
+        return isHostDefine(id)
+      true
+    var outLines: seq[string]
+    var stack: seq[WhenFrame]
+    for line in result.splitLines():
+      let stripped = line.strip()
+      let indent = line.len - stripped.len
+      # Pop frames whose block has ended.
+      while stack.len > 0 and stripped.len > 0 and indent <= stack[^1].indent:
+        if stripped == "else:" and indent == stack[^1].indent:
+          break
+        discard stack.pop()
+      if stripped.startsWith("when ") and stripped.endsWith(":"):
+        let cond = stripped[5 .. ^2]
+        stack.add WhenFrame(indent: indent, active: evalWhen(cond))
+        continue
+      if stripped == "else:" and stack.len > 0 and indent == stack[^1].indent:
+        stack[^1].active = not stack[^1].active
+        continue
+      var allActive = true
+      var keptFrames = 0
+      for fr in stack:
+        if fr.active: inc keptFrames
+        else: allActive = false
+      if not allActive:
+        continue
+      if stripped.len == 0:
+        continue
+      var l = line
+      if keptFrames > 0:
+        let dedent = min(keptFrames * 2, indent)
+        l = l[dedent .. ^1]
+        let s2 = l.strip()
+        let ind2 = l.len - s2.len
+        if ind2 >= 4 and s2.startsWith("var "):
+          l = spaces(ind2) & s2[4 .. ^1]
+      outLines.add l
+    result = outLines.join("\n")
+    # Strip `header:` pragmas from object *fields* (indent >= 4): Nim only
+    # allows `header` on type/proc declarations. c2nim emits them on fields
+    # that originated in `when cef_Api_Added` blocks.
+    var strippedLines: seq[string]
+    var declIndent = 0
+    for line in result.splitLines():
+      let indent = line.len - line.strip(leading = true).len
+      let stripped = line.strip()
+      if indent == 2 and not stripped.startsWith("#"):
+        declIndent = 2
+      elif indent == 4 and stripped.len > 0 and
+          (stripped[0].isAlphaAscii or stripped[0] == '_'):
+        # Object field declaration? `<ident>* ...`
+        var k = 0
+        while k < stripped.len and (stripped[k].isAlphaAscii or
+            stripped[k].isDigit or stripped[k] == '_'):
+          inc k
+        if k < stripped.len and stripped[k] == '*':
+          declIndent = 4
+      let hpos = line.find("header: \"")
+      if indent >= 4 and declIndent >= 4 and hpos >= 0:
+        let quoteEnd = line.find('"', hpos + 9)
+        var l = line
+        # Remove preceding comma if present.
+        var cutStart = hpos
+        var j = hpos - 1
+        while j >= 0 and l[j] == ' ': dec j
+        if j >= 0 and l[j] == ',':
+          cutStart = j
+        l = l[0 ..< cutStart] & l[quoteEnd + 1 .. ^1]
+        # If the comma was on the previous line, drop it there too.
+        if cutStart == hpos and strippedLines.len > 0:
+          let prev = strippedLines[^1]
+          let prevStripped = prev.strip(leading = false)
+          if prevStripped.endsWith(","):
+            strippedLines[^1] = prev[0 ..< prev.len - 1]
+        strippedLines.add l
+      else:
+        strippedLines.add line
+    result = strippedLines.join("\n")
+
+  for rel in headers:
+    let base = rel.extractFilename.replace(".h", "") & ".nim"
+    let content = fixHeaderPragmas(readFile(stageDir / base))
+    let lines = content.splitLines()
+
+    var i = 0
+    var pendingComments: seq[string]
+    while i < lines.len:
+      let line = lines[i]
+      if not isBlockStart(line):
+        if line.strip().startsWith("##"):
+          pendingComments.add line
+        inc i
+        continue
+
+      let kind = blockKindOf(line)
+      var blockLines: seq[string]
+      if pendingComments.len > 0:
+        blockLines.add pendingComments
+        pendingComments = @[]
+      blockLines.add line
+      inc i
+      while i < lines.len and not isBlockStart(lines[i]):
+        blockLines.add lines[i]
+        inc i
+
+      case kind
+      of bkType:
+        # Split into entries at indent-2 identifier lines.
+        var entry: seq[string]
+        var entryName = ""
+        proc flushEntry() =
+          if entryName.len > 0 and not seenTypes.contains(entryName):
+            seenTypes.incl entryName
+            typeEntries.add entry.join("\n")
+          entry = @[]
+          entryName = ""
+        for bl in blockLines[1 .. ^1]:   # skip the `type` line itself
+          if bl == "type":
+            continue
+          if isEntryStart(bl):
+            flushEntry()
+            entryName = entryName(bl)
+            entry.add bl
+          elif bl.startsWith("##"):
+            # Column-0 doc comments inside a c2nim type block would break
+            # Nim indentation inside the merged `type` section; reindent.
+            entry.add "  " & bl
+          else:
+            entry.add bl
+        flushEntry()
+      of bkConst:
+        # Export const entries (c2nim leaves some unexported, which strict
+        # mode flags as declared-but-not-used).
+        var fixedLines: seq[string]
+        for bl in blockLines:
+          var fixed = bl
+          let (nm, afterIdx) = (block:
+            var i = 0
+            while i < bl.len and bl[i] == ' ': inc i
+            let start = i
+            while i < bl.len and (bl[i].isAlphaAscii or bl[i].isDigit or bl[i] == '_'):
+              inc i
+            (bl[start ..< i], i))
+          if nm.len > 0 and afterIdx < bl.len and bl[afterIdx] != '*':
+            var j = afterIdx
+            while j < bl.len and bl[j] == ' ': inc j
+            if j < bl.len and (bl[j] == '=' or bl[j] == ':'):
+              fixed = bl[0 ..< afterIdx] & "*" & bl[afterIdx .. ^1]
+          fixedLines.add fixed
+        constBlocks.add fixedLines.join("\n")
+      of bkProc:
+        let nm = procNameOf(line)
+        if nm.len == 0 or not seenProcs.contains(nm):
+          if nm.len > 0: seenProcs.incl nm
+          procBlocks.add blockLines.join("\n")
+      of bkSkip:
+        discard
+
+  # ---- fix enum value references with mismatched casing ----
+  # c2nim sometimes emits e.g. `LOGSEVERITY_DEBUG = logseverity_Verbose`
+  # where the referenced member was generated with different casing.
+  var memberByLower = initTable[string, string]()
+  proc leadingIdent(line: string): tuple[name: string, afterIdx: int] =
+    ## Parse `<spaces><identifier>` at line start; afterIdx is the index
+    ## just past the identifier (or -1 when there is no identifier).
+    var i = 0
+    while i < line.len and line[i] == ' ': inc i
+    if i == 0 or i >= line.len: return ("", -1)
+    let start = i
+    while i < line.len and (line[i].isAlphaAscii or line[i].isDigit or line[i] == '_'):
+      inc i
+    if i == start: return ("", -1)
+    result = (line[start ..< i], i)
+
+  for entry in typeEntries:
+    for ln in entry.splitLines():
+      if ln.strip().startsWith("#"): continue
+      let (name, afterIdx) = leadingIdent(ln)
+      if name.len == 0: continue
+      # Object fields look like `size* {.importc...}: type` — an enum
+      # member is followed by `,`, `=` or EOL, never by `*`.
+      var j = afterIdx
+      while j < ln.len and ln[j] == ' ': inc j
+      if j >= ln.len or ln[j] == ',' or ln[j] == '=':
+        let key = name.toLowerAscii
+        if key notin memberByLower:
+          memberByLower[key] = name
+
+  var fixedEntries: seq[string]
+  for entry in typeEntries:
+    var outLines: seq[string]
+    for ln in entry.splitLines():
+      var fixed = ln
+      let (_, afterIdx) = leadingIdent(ln)
+      if afterIdx > 0:
+        var j = afterIdx
+        while j < ln.len and ln[j] == ' ': inc j
+        if j < ln.len and ln[j] == '=':
+          var k = j + 1
+          while k < ln.len and ln[k] == ' ': inc k
+          let start = k
+          while k < ln.len and (ln[k].isAlphaAscii or ln[k].isDigit or ln[k] == '_'):
+            inc k
+          if k > start:
+            let refName = ln[start ..< k]
+            let key = refName.toLowerAscii
+            if key in memberByLower and memberByLower[key] != refName:
+              fixed = ln[0 ..< start] & memberByLower[key] & ln[k .. ^1]
+      outLines.add fixed
+    fixedEntries.add outLines.join("\n")
+  typeEntries = fixedEntries
+
+  # c2nim mangles function-pointer fields inside `when cef_Api_Added`
+  # blocks into pseudo type aliases like
+  #   CefBrowserHostTsendKeyboardEvent* = proc (...)
+  # Restore them to object fields: `<field>*: proc ...`.
+  var pseudoFixed: seq[string]
+  for entry in typeEntries:
+    var outLines: seq[string]
+    for ln in entry.splitLines():
+      let (name, afterIdx) = leadingIdent(ln)
+      var fixed = ln
+      if name.len > 0 and afterIdx < ln.len and ln[afterIdx] == '*':
+        var j = afterIdx + 1
+        while j < ln.len and ln[j] == ' ': inc j
+        if j < ln.len and ln[j] == '=':
+          for known in seenTypes:
+            if name.startsWith(known) and name.len > known.len:
+              let rest = name[known.len .. ^1]
+              if rest[0].isLowerAscii:
+                let indentStr = ln[0 ..< ln.find(name)]
+                fixed = indentStr & rest & "*: " & ln[j + 1 .. ^1].strip()
+                break
+      outLines.add fixed
+    pseudoFixed.add outLines.join("\n")
+  typeEntries = pseudoFixed
+
+  # Nim forbids duplicate values in `enum` types, but CEF enums contain
+  # aliases (e.g. LOGSEVERITY_DEBUG = LOGSEVERITY_VERBOSE). Rewrite each
+  # generated enum as a `distinct cint` type plus a const per member.
+  var enumConsts: seq[string]
+  var enumFixedEntries: seq[string]
+  var seenConstNames = initHashSet[string]()
+  var emittedConstByNorm = initTable[string, string]()
+  proc normalizedIdent(s: string): string =
+    result = ""
+    for ch in s:
+      if ch != '_': result.add ch.toLowerAscii
+  proc uniqueConstName(name: string): string =
+    # Nim identifiers are style-insensitive: COLOR_MODEL_CMYK and
+    # COLOR_MODEL_CMY_K collide. Suffix later duplicates with _2, _3, ...
+    result = name
+    var n = 2
+    while normalizedIdent(result) in seenConstNames:
+      result = name & "_" & $n
+      inc n
+    seenConstNames.incl normalizedIdent(result)
+    emittedConstByNorm[normalizedIdent(name)] = result
+  for entry in typeEntries:
+    let entryLines = entry.splitLines()
+    var headerIdx = -1
+    for idx, ln in entryLines:
+      if ln.contains("= enum"):
+        headerIdx = idx
+        break
+    if headerIdx < 0:
+      enumFixedEntries.add entry
+      continue
+    # Type name from the header line: `<spaces>Name* ... = enum`
+    let typeName = entryName(entryLines[headerIdx])
+    # Member text: everything after the header, comments stripped.
+    var memberText = ""
+    for ln in entryLines[headerIdx + 1 .. ^1]:
+      let noComment = ln.split("##")[0]
+      memberText.add noComment & " "
+    var constLines: seq[string]
+    var prevMember = ""
+    for tokRaw in memberText.split(","):
+      let tok = tokRaw.strip()
+      if tok.len == 0: continue
+      let eqPos = tok.find("=")
+      if eqPos >= 0:
+        let mName = uniqueConstName(tok[0 ..< eqPos].strip())
+        let expr = tok[eqPos + 1 .. ^1].strip()
+        if expr.len > 0 and (expr[0].isAlphaAscii or expr[0] == '_') and
+            "=" notin expr and "(" notin expr and " " notin expr:
+          let exprName = emittedConstByNorm.getOrDefault(normalizedIdent(expr), expr)
+          constLines.add "  " & mName & "* = " & exprName
+        else:
+          let nimExpr = expr.replace("<<", " shl ").replace(">>", " shr ")
+          # Literals above INT32_MAX (e.g. 0x80000000) overflow a direct
+          # distinct-cint conversion; wrap through uint32.
+          var bigLiteral = false
+          block:
+            let e = nimExpr.strip()
+            if e.startsWith("0x") or e.startsWith("0X"):
+              try:
+                if parseHexInt(e[2 .. ^1]) > 2147483647: bigLiteral = true
+              except ValueError:
+                discard
+            elif e.len > 0 and e.allCharsInSet(Digits):
+              try:
+                if parseInt(e) > 2147483647: bigLiteral = true
+              except ValueError:
+                discard
+          if bigLiteral:
+            constLines.add "  " & mName & "* = " & typeName &
+              "(cast[cint](cast[uint32](" & nimExpr & ")))"
+          else:
+            constLines.add "  " & mName & "* = " & typeName & "(" & nimExpr & ")"
+        prevMember = mName
+      else:
+        let finalTok = uniqueConstName(tok)
+        if prevMember.len > 0:
+          constLines.add "  " & finalTok & "* = " & typeName & "(" & prevMember & ".int + 1)"
+        else:
+          constLines.add "  " & finalTok & "* = " & typeName & "(0)"
+        prevMember = finalTok
+    # Replacement entry: leading doc comments + distinct alias.
+    var aliasEntry: seq[string]
+    for ln in entryLines[0 ..< headerIdx]:
+      aliasEntry.add ln
+    aliasEntry.add "  " & typeName & "* = distinct cint"
+    enumFixedEntries.add aliasEntry.join("\n")
+    enumConsts.add constLines.join("\n")
+  typeEntries = enumFixedEntries
+
+  # ---- assemble output ----
+  var outp = newStringOfCap(1 shl 20)
+  outp.add "## Generated by tools/generate_bindings.nim from CEF " & CefVersion & ".\n"
+  outp.add "## Do not edit by hand; regenerate with `nimble generate`.\n"
+  outp.add "## Derived from the Chromium Embedded Framework C API headers\n"
+  outp.add "## (BSD 3-clause, Copyright (c) The Chromium Embedded Framework Authors).\n\n"
+
+  outp.add "when defined(windows):\n"
+  outp.add "  type WcharT* = uint16\n"
+  outp.add "else:\n"
+  outp.add "  type WcharT* = int32\n\n"
+  # Declared here (before the type section) because array sizes in
+  # CefAcceleratedPaintInfoT reference it; the generated copy in the const
+  # section is filtered out below.
+  outp.add "const kAcceleratedPaintMaxPlanes* = 4\n\n"
+
+
+  outp.add "type\n"
+  for (name, _) in PreludeAliases:
+    if name notin seenTypes:
+      for (n, rhs) in PreludeAliases:
+        if n == name:
+          outp.add "  " & n & "* = " & rhs & "\n"
+  for implType in PreludeImplTypes:
+    outp.add implType
+  for entry in typeEntries:
+    var entryText = entry
+    for (typeName, fieldLine) in FieldInsertions:
+      var entryTypeName = ""
+      for ln in entry.splitLines():
+        if isEntryStart(ln):
+          entryTypeName = entryName(ln)
+          break
+      if entryTypeName == typeName:
+        # Insert before trailing doc-comment lines (the next declaration's
+        # docs get attached to this entry by the merge).
+        let entryLines = entryText.splitLines()
+        var insertAt = entryLines.len
+        for idx in countdown(entryLines.len - 1, 0):
+          let s = entryLines[idx].strip()
+          if s.len > 0 and not s.startsWith("##"):
+            insertAt = idx + 1
+            break
+        entryText = entryLines[0 ..< insertAt].join("\n") & "\n" & fieldLine &
+          entryLines[insertAt .. ^1].join("\n")
+    outp.add entryText & "\n"
+  outp.add "\n"
+
+  for ec in enumConsts:
+    outp.add "const\n" & ec & "\n\n"
+  let preludeConstNorms = ["kacceleratedpaintmaxplanes"]
+  for cb in constBlocks:
+    var keptLines: seq[string]
+    var dropping = false
+    for ln in cb.splitLines():
+      if isEntryStart(ln):
+        dropping = normalizedIdent(entryName(ln)) in preludeConstNorms
+      if not dropping:
+        keptLines.add ln
+    if keptLines.len > 1:   # more than the bare `const` line
+      outp.add keptLines.join("\n") & "\n\n"
+  for pb in procBlocks:
+    outp.add pb & "\n\n"
+  outp.add StringProcs
+
+  # C functions never raise Nim exceptions; say so everywhere so strict
+  # Effect checking passes when calling through proc fields.
+  outp = outp.replace("cdecl,", "cdecl, raises: [],")
+  outp = outp.replace("cdecl.}", "cdecl, raises: [].}")
+  outp.add ExtraProcs
+  outp = stripTypeImportc(stripHeaderPragmas(outp))
+
+  let outPath = rootDir / "cef" / "raw" / "cef_all.nim"
+  writeFile(outPath, outp)
+
+  # Emit tests/layout_expected.nim from the C layout probe, when a C
+  # compiler is available. Failure to compile the probe is not fatal to
+  # generation (the previous expectations file is kept), but is reported.
+  block:
+    var cc = findExe("gcc")
+    if cc.len == 0: cc = findExe("clang")
+    if cc.len == 0: cc = findExe("cc")
+    if cc.len == 0:
+      echo "nim-cef: no C compiler found; keeping existing layout expectations"
+    else:
+      let probeBin = stageDir / "layout_probe"
+      let probeSrc = rootDir / "tools" / "layout_probe.c"
+      let crc = execCmd(cc.quoteShell & " -I" & cefDir.quoteShell & " " &
+        probeSrc.quoteShell & " -o " & probeBin.quoteShell & " 2>/dev/null")
+      if crc != 0:
+        echo "nim-cef: layout probe compilation failed; keeping existing expectations"
+      else:
+        let (probeOut, prc) = execCmdEx(probeBin.quoteShell)
+        if prc != 0:
+          echo "nim-cef: layout probe execution failed; keeping existing expectations"
+        else:
+          var exp = "## Generated by tools/generate_bindings.nim from tools/layout_probe.c\n"
+          exp.add "## Do not edit by hand; regenerate with `nimble generate`.\n\n"
+          exp.add "const LayoutSizes* = [\n"
+          for ln in probeOut.splitLines():
+            let parts = ln.strip().splitWhitespace()
+            if parts.len == 2:
+              exp.add "  (\"" & parts[0] & "\", " & parts[1] & "),\n"
+          exp.add "]\n"
+          let expPath = rootDir / "tests" / "layout_expected.nim"
+          createDir(parentDir(expPath))
+          writeFile(expPath, exp)
+          echo "nim-cef: wrote ", expPath
+  if getEnv("NIMCEF_KEEP_STAGE") != "1":
+    removeDir(stageDir)
+  else:
+    echo "nim-cef: kept c2nim stage at ", stageDir
+  echo "nim-cef: wrote ", outPath, " (", outp.len div 1024, " KiB)"
