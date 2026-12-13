@@ -175,23 +175,23 @@ Verified against the pinned CEF 158 headers and at runtime:
   accessibility-handler getter in 158; the handler is exposed via
   `CefRenderHandler::GetAccessibilityHandler`
   (`include/cef_render_handler.h`), which only applies to off-screen
-  rendering browsers. For windowed Views browsers,
-  `CefBrowserHost::SetAccessibilityState` is exercised by the
-  example's `--a11y-test` mode; tree-change callbacks do not apply.
-- **Drag handler is not consulted in Chrome-style Views mode.**
-  Neither synthetic `dragTargetDragEnter` calls nor a real
-  page-initiated drag sequence (mousedown/move/up on a draggable
-  element via `sendMouseClickEvent`/`sendMouseMoveEvent`) ever query
-  `CefClient::GetDragHandler` on CEF 158 (verified by instrumenting
-  the getter). The handler type is bound and wired for OSR-style
-  usage; in Views mode treat drag-and-drop as unsupported upstream.
-- **Print dialog path likewise bypasses `CefPrintHandler`** in
-  Chrome-style mode: `CefBrowserHost::Print` never queries
-  `getPrintHandler` (verified by trace, with and without a default
-  CUPS printer configured). `PrintToPdf` works fully and is the
-  supported programmatic path (verified: PDF file + completion
-  callback); the dialog/job handler types remain bound for OSR and
-  custom-dialog flows.
+  rendering browsers. Verified in OSR mode (`--osr-test --a11y-test`:
+  tree-change callbacks fire). For windowed Views browsers,
+  `CefBrowserHost::SetAccessibilityState` is exercised by
+  `--a11y-test`; tree-change callbacks do not apply there.
+- **Drag and print-dialog handlers are not consulted in Chrome-style
+  Views mode.** Neither synthetic `dragTargetDragEnter` calls nor a
+  real page-initiated drag sequence (mousedown/move/up on a
+  draggable element) ever query `CefClient::GetDragHandler` on
+  CEF 158 in a Views window (verified by getter instrumentation), and
+  `CefBrowserHost::Print` likewise never queries `getPrintHandler`
+  there (verified with and without a default CUPS printer). Both
+  handlers **are** consulted in OSR mode: `--osr-test --drag-test`
+  fires `OnDragEnter` for synthetic external drags, and
+  `--osr-test --print-test` fires `OnPrintStart` (the dialog itself
+  is bypassed by `PrintToPdf`, which works in both modes and is the
+  supported programmatic path — verified PDF + completion callback).
+  The handler types remain bound and wired for OSR/custom flows.
 
 ## License
 

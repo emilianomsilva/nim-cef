@@ -68,7 +68,11 @@ run_case "a11y" "accessibility enabled" --a11y-test
 run_case "filescheme" "from-file" --filescheme-test
 # Drag: exercises the synthetic drag path without crashing; CEF 158
 # does not consult CefDragHandler in Chrome-style Views mode (see
-# README dispositions), so only load/clean-exit are asserted.
+# README dispositions), so only load/clean-exit are asserted there.
+# In OSR mode the handler IS consulted for external drags.
 QUIT_MS=14000 run_case "drag" "load end:" --drag-test
+run_case "osr-drag" "drag enter:" --osr-test --drag-test
+run_case "osr-print" "print start" --osr-test --print-test
+run_case "osr-a11y" "accessibility tree changed" --osr-test --a11y-test
 
 exit $fail
