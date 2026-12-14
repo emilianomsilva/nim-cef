@@ -292,6 +292,22 @@ const PreludeImplTypes = [
     "    momentumPhase*: CefWheelEventPhaseT\n" &
     "    railsMode*: int32\n" &
     "    accelerationRatioX*: float32\n    accelerationRatioY*: float32\n",
+  # cef_version_info.h: c2nim discards the whole header (nested
+  # CEF_API_ADDED blocks inside the struct body plus the unversioned
+  # duplicate definition under #elif). Hand-transcribed from the
+  # CEF_API_ADDED(13800) definition, incl. the 14600/15101 additions.
+  "  CefVersionInfoT* {.importc: \"cef_version_info_t\", header: \"include/cef_version_info.h\", bycopy.} = object\n" &
+    "    size*: csize_t\n" &
+    "    cefVersionMajor*: cint\n    cefVersionMinor*: cint\n" &
+    "    cefVersionPatch*: cint\n    cefCommitNumber*: cint\n" &
+    "    chromeVersionMajor*: cint\n    chromeVersionMinor*: cint\n" &
+    "    chromeVersionBuild*: cint\n    chromeVersionPatch*: cint\n" &
+    "    sandboxCompatHash*: array[17, char]\n" &
+    "    libcefPath*: ptr WcharT\n" &
+    "    libcefIsBundled*: cint\n" &
+    "    libcefVersionFull*: cstring\n" &
+    "    installerErrorCode*: cint\n" &
+    "    installerErrorMessage*: cstring\n",
 ]
 
 # Fields that exist in the CEF 158 binary structs but that c2nim drops
@@ -310,24 +326,69 @@ const StringProcs = """
 proc cefStringUtf16Set*(src: ptr Char16T; srcLen: csize_t;
     output: ptr CefStringUtf16T; copy: cint): cint {.
   importc: "cef_string_utf16_set", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf8Set*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf8T; copy: cint): cint {.
+  importc: "cef_string_utf8_set", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringWideSet*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringWideT; copy: cint): cint {.
+  importc: "cef_string_wide_set", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUtf16Clear*(str: ptr CefStringUtf16T) {.
   importc: "cef_string_utf16_clear", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf8Clear*(str: ptr CefStringUtf8T) {.
+  importc: "cef_string_utf8_clear", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringWideClear*(str: ptr CefStringWideT) {.
+  importc: "cef_string_wide_clear", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUtf16Cmp*(str1: ptr CefStringUtf16T;
     str2: ptr CefStringUtf16T): cint {.
   importc: "cef_string_utf16_cmp", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf8Cmp*(str1: ptr CefStringUtf8T;
+    str2: ptr CefStringUtf8T): cint {.
+  importc: "cef_string_utf8_cmp", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringWideCmp*(str1: ptr CefStringWideT;
+    str2: ptr CefStringWideT): cint {.
+  importc: "cef_string_wide_cmp", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUtf16ToUtf8*(src: ptr Char16T; srcLen: csize_t;
     output: ptr CefStringUtf8T): cint {.
   importc: "cef_string_utf16_to_utf8", header: "include/internal/cef_string_types.h", cdecl.}
-proc cefStringAsciiToUtf16*(src: cstring; srcLen: csize_t;
-    output: ptr CefStringUtf16T): cint {.
-  importc: "cef_string_ascii_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUtf8ToUtf16*(src: cstring; srcLen: csize_t;
     output: ptr CefStringUtf16T): cint {.
   importc: "cef_string_utf8_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringWideToUtf8*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringUtf8T): cint {.
+  importc: "cef_string_wide_to_utf8", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf8ToWide*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_utf8_to_wide", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringWideToUtf16*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_wide_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16ToWide*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_utf16_to_wide", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringAsciiToUtf16*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_ascii_to_utf16", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringAsciiToWide*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_ascii_to_wide", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUserfreeUtf16Alloc*(): CefStringUserfreeUtf16T {.
   importc: "cef_string_userfree_utf16_alloc", header: "include/internal/cef_string_types.h", cdecl.}
 proc cefStringUserfreeUtf16Free*(str: CefStringUserfreeUtf16T) {.
   importc: "cef_string_userfree_utf16_free", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeUtf8Alloc*(): CefStringUserfreeUtf8T {.
+  importc: "cef_string_userfree_utf8_alloc", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeUtf8Free*(str: CefStringUserfreeUtf8T) {.
+  importc: "cef_string_userfree_utf8_free", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeWideAlloc*(): CefStringUserfreeWideT {.
+  importc: "cef_string_userfree_wide_alloc", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUserfreeWideFree*(str: CefStringUserfreeWideT) {.
+  importc: "cef_string_userfree_wide_free", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16ToLower*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf16_to_lower", header: "include/internal/cef_string_types.h", cdecl.}
+proc cefStringUtf16ToUpper*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf16_to_upper", header: "include/internal/cef_string_types.h", cdecl.}
 
 template cef_string_utf16_set*(src, srcLen, output, copyFlag: untyped): untyped =
   cefStringUtf16Set(src, srcLen, output, copyFlag)
@@ -345,15 +406,59 @@ template cef_string_from_ascii*(src, srcLen, output: untyped): untyped =
   cefStringAsciiToUtf16(src, srcLen, output)
 template cef_string_copy*(src, srcLen, output: untyped): untyped =
   cefStringUtf16Set(src, srcLen, output, 1)
+template cef_string_utf8_set*(src, srcLen, output, copyFlag: untyped): untyped =
+  cefStringUtf8Set(src, srcLen, output, copyFlag)
+template cef_string_wide_set*(src, srcLen, output, copyFlag: untyped): untyped =
+  cefStringWideSet(src, srcLen, output, copyFlag)
+template cef_string_utf8_clear*(str: untyped): untyped =
+  cefStringUtf8Clear(str)
+template cef_string_wide_clear*(str: untyped): untyped =
+  cefStringWideClear(str)
+template cef_string_utf8_cmp*(a, b: untyped): untyped =
+  cefStringUtf8Cmp(a, b)
+template cef_string_wide_cmp*(a, b: untyped): untyped =
+  cefStringWideCmp(a, b)
+template cef_string_wide_to_utf8*(src, srcLen, output: untyped): untyped =
+  cefStringWideToUtf8(src, srcLen, output)
+template cef_string_utf8_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringUtf8ToWide(src, srcLen, output)
+template cef_string_wide_to_utf16*(src, srcLen, output: untyped): untyped =
+  cefStringWideToUtf16(src, srcLen, output)
+template cef_string_utf16_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToWide(src, srcLen, output)
+template cef_string_ascii_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringAsciiToWide(src, srcLen, output)
+template cef_string_utf16_to_lower*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToLower(src, srcLen, output)
+template cef_string_utf16_to_upper*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToUpper(src, srcLen, output)
+template cef_string_utf8_to_utf16*(src, srcLen, output: untyped): untyped =
+  cefStringUtf8ToUtf16(src, srcLen, output)
 """
 
 # Hand-declared from include/cef_api_hash.h (no C API header exists for it).
 # CEF_API_VERSION in the pinned distribution is CEF_API_VERSION_EXPERIMENTAL.
+# Also from include/cef_id_mappers.h (free functions declared in the C++
+# header, exported by libcef): pack/command id name mappers.
 const ExtraProcs = """
 const CefApiVersion* = 999999
 
-proc cefApiHash*(version: cint; unused: csize_t): cint {.
+proc cefApiHash*(version: cint; entry: cint): cstring {.
   importc: "cef_api_hash", header: "include/cef_api_hash.h", raises: [].}
+proc cefApiVersion*(): cint {.
+  importc: "cef_api_version", header: "include/cef_api_hash.h", raises: [].}
+proc cefIdForPackResourceName*(name: cstring): cint {.
+  importc: "cef_id_for_pack_resource_name", header: "include/cef_id_mappers.h", raises: [].}
+proc cefIdForPackStringName*(name: cstring): cint {.
+  importc: "cef_id_for_pack_string_name", header: "include/cef_id_mappers.h", raises: [].}
+proc cefIdForCommandIdName*(name: cstring): cint {.
+  importc: "cef_id_for_command_id_name", header: "include/cef_id_mappers.h", raises: [].}
+proc cefVersionInfo*(entry: cint): cint {.
+  importc: "cef_version_info", header: "include/cef_version_info.h", raises: [].}
+proc cefVersionFull*(): cstring {.
+  importc: "cef_version_full", header: "include/cef_version_info.h", raises: [].}
+proc cefVersionInfoAll*(info: ptr CefVersionInfoT) {.
+  importc: "cef_version_info_all", header: "include/cef_version_info.h", raises: [].}
 """
 
 type BlockKind = enum bkType, bkConst, bkProc, bkSkip
@@ -488,6 +593,7 @@ proc stripTypeImportc(text: string): string =
 # across regeneration.
 const HandEnums = [
   ("internal/cef_types.h", "cef_errorcode_t", "CefErrorCodeT"),
+  ("internal/cef_types.h", "cef_resultcode_t", "CefResultCodeT"),
   ("internal/cef_types.h", "cef_window_open_disposition_t", "CefWindowOpenDispositionT"),
   ("internal/cef_types.h", "cef_termination_status_t", "CefTerminationStatusT"),
   ("internal/cef_types.h", "cef_postdataelement_type_t", "CefPostDataElementTypeT"),
@@ -1009,7 +1115,8 @@ when isMainModule:
         result.add "_"
       result.add ch.toLowerAscii
   let handStructNames = ["CefMouseInputEventT", "CefGestureInputEventT",
-    "CefKeyboardInputEventT", "CefInputEventContextT", "CefWheelInputEventT"]
+    "CefKeyboardInputEventT", "CefInputEventContextT", "CefWheelInputEventT",
+    "CefVersionInfoT"]
   for entry in typeEntries:
     let entryLines = entry.splitLines()
     var nimName = ""
@@ -1192,6 +1299,10 @@ when isMainModule:
   # aliases (e.g. LOGSEVERITY_DEBUG = LOGSEVERITY_VERBOSE). Rewrite each
   # generated enum as a `distinct cint` type plus a const per member.
   var enumConsts: seq[string]
+  # (nimConstName, cEnumMemberName) for every emitted enum const, used to
+  # generate the enum-value layout probe (tests/t_enums.nim). The C name is
+  # the unsuffixed member identifier (uniqueConstName may append _2, _3...).
+  var enumMembers: seq[tuple[nimName, cName: string]]
   var enumFixedEntries: seq[string]
   var seenConstNames = initHashSet[string]()
   var emittedConstByNorm = initTable[string, string]()
@@ -1233,7 +1344,9 @@ when isMainModule:
       if tok.len == 0: continue
       let eqPos = tok.find("=")
       if eqPos >= 0:
-        let mName = uniqueConstName(tok[0 ..< eqPos].strip())
+        enumMembers.add (uniqueConstName(tok[0 ..< eqPos].strip()),
+          tok[0 ..< eqPos].strip())
+        let mName = enumMembers[^1].nimName
         let expr = tok[eqPos + 1 .. ^1].strip()
         if expr.len > 0 and (expr[0].isAlphaAscii or expr[0] == '_') and
             "=" notin expr and "(" notin expr and " " notin expr:
@@ -1263,7 +1376,8 @@ when isMainModule:
             constLines.add "  " & mName & "* = " & typeName & "(" & nimExpr & ")"
         prevMember = mName
       else:
-        let finalTok = uniqueConstName(tok)
+        enumMembers.add (uniqueConstName(tok), tok)
+        let finalTok = enumMembers[^1].nimName
         if prevMember.len > 0:
           constLines.add "  " & finalTok & "* = " & typeName & "(" & prevMember & ".int + 1)"
         else:
@@ -1361,13 +1475,25 @@ when isMainModule:
     probeSrc.add "#include <stdio.h>\n#include <stddef.h>\n"
     for rel in headers:
       probeSrc.add "#include \"" & "include/" & rel & "\"\n"
+    # Hand-enum source headers that are not part of the c2nim header list.
+    if fileExists(cefDir / "include/internal/cef_types_component.h"):
+      probeSrc.add "#include \"include/internal/cef_types_component.h\"\n"
+    # Hand-transcribed in PreludeImplTypes (c2nim discards this header).
+    if fileExists(cefDir / "include/cef_version_info.h"):
+      probeSrc.add "#include \"include/cef_version_info.h\"\n"
     probeSrc.add "#define P(name) printf(\"%s %zu\\n\", #name, sizeof(name))\n"
     probeSrc.add "#define O(type, field) printf(\"%s.%s %zu\\n\", #type, #field, offsetof(type, field))\n"
+    probeSrc.add "#define EV(name) printf(\"E %s %d\\n\", #name, (int)(name))\n"
     probeSrc.add "int main(void) {\n"
     for info in structInfos:
       probeSrc.add "  P(" & info.cName & ");\n"
       for f in info.fields:
         probeSrc.add "  O(" & info.cName & ", " & f.cField & ");\n"
+    var seenEnumCNames = initHashSet[string]()
+    for m in enumMembers:
+      if m.cName notin seenEnumCNames:
+        seenEnumCNames.incl m.cName
+        probeSrc.add "  EV(" & m.cName & ");\n"
     probeSrc.add "  return 0;\n}\n"
     let probePath = rootDir / "tools" / "layout_probe.c"
     writeFile(probePath, probeSrc)
@@ -1394,12 +1520,14 @@ when isMainModule:
         else:
           var sizes: seq[tuple[name: string, size: string]]
           var offsets: seq[tuple[name: string, off: string]]
+          var enumVals: seq[tuple[name: string, val: string]]
           for ln in probeOut.splitLines():
             let parts = ln.strip().splitWhitespace()
-            if parts.len != 2: continue
-            if '.' in parts[0]:
+            if parts.len == 3 and parts[0] == "E":
+              enumVals.add (parts[1], parts[2])
+            elif parts.len == 2 and '.' in parts[0]:
               offsets.add (parts[0], parts[1])
-            else:
+            elif parts.len == 2:
               sizes.add (parts[0], parts[1])
           var exp = "## Generated by tools/generate_bindings.nim from tools/layout_probe.c\n"
           exp.add "## Do not edit by hand; regenerate with `nimble generate`.\n\n"
@@ -1443,6 +1571,32 @@ when isMainModule:
           let offPath = rootDir / "tests" / "layout_offsets.nim"
           writeFile(offPath, offs)
           echo "nim-cef: wrote ", offPath, " (", offsets.len, " fields)"
+
+          # Enum member values -> tests/enum_offsets.nim (included by
+          # tests/t_enums.nim). Members whose C name the probe did not
+          # print (should not happen) are reported and skipped.
+          var enumValByName = initTable[string, string]()
+          for (nm, v) in enumVals:
+            enumValByName[nm] = v
+          var eoffs = "## Generated by tools/generate_bindings.nim; do not edit.\n\n"
+          eoffs.add "import std/macros\n\n"
+          eoffs.add "## Included by tests/t_enums.nim (which imports cef_all).\n\n"
+          eoffs.add "macro checkEnum*(member: untyped; cName: untyped; expected: untyped): untyped =\n"
+          eoffs.add "  result = quote do:\n"
+          eoffs.add "    doAssert int(`member`) == `expected`,\n"
+          eoffs.add "      `cName` & \": Nim value=\" & $int(`member`) & \" C value=\" & $`expected`\n\n"
+          var enumChecks = 0
+          for m in enumMembers:
+            if m.cName in enumValByName:
+              eoffs.add "checkEnum(`" & m.nimName & "`, \"" & m.cName &
+                "\", " & enumValByName[m.cName] & ")\n"
+              inc enumChecks
+            else:
+              echo "nim-cef: warning: no C value probed for enum member ", m.cName
+          eoffs.add "\necho \"t_enums: generated enum value checks passed\"\n"
+          let eoffPath = rootDir / "tests" / "enum_offsets.nim"
+          writeFile(eoffPath, eoffs)
+          echo "nim-cef: wrote ", eoffPath, " (", enumChecks, " enum values)"
   if getEnv("NIMCEF_KEEP_STAGE") != "1":
     removeDir(stageDir)
   else:

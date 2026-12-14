@@ -199,4 +199,5 @@ const LayoutSizes* = [
   ("cef_keyboard_input_event_t", 56),
   ("cef_input_event_context_t", 24),
   ("cef_wheel_input_event_t", 80),
+  ("cef_version_info_t", 104),
 ]

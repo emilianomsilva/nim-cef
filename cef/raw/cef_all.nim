@@ -120,6 +120,22 @@ type
     railsMode*: int32
     accelerationRatioX*: float32
     accelerationRatioY*: float32
+  CefVersionInfoT* {.bycopy.} = object
+    size*: csize_t
+    cefVersionMajor*: cint
+    cefVersionMinor*: cint
+    cefVersionPatch*: cint
+    cefCommitNumber*: cint
+    chromeVersionMajor*: cint
+    chromeVersionMinor*: cint
+    chromeVersionBuild*: cint
+    chromeVersionPatch*: cint
+    sandboxCompatHash*: array[17, char]
+    libcefPath*: ptr WcharT
+    libcefIsBundled*: cint
+    libcefVersionFull*: cstring
+    installerErrorCode*: cint
+    installerErrorMessage*: cstring
   CefComponentStateT* = distinct cint
   CefComponentUpdatePriorityT* = distinct cint
   CefComponentUpdateErrorT* = distinct cint
@@ -142,6 +158,7 @@ type
   CefPostDataElementTypeT* = distinct cint
   CefTerminationStatusT* = distinct cint
   CefWindowOpenDispositionT* = distinct cint
+  CefResultCodeT* = distinct cint
   CefErrorCodeT* = distinct cint
   CefStringWideT* {.
                    bycopy.} = object
@@ -13046,6 +13063,43 @@ const
   CEF_WOD_NUM_VALUES* = CefWindowOpenDispositionT(CEF_WOD_NEW_SPLIT_VIEW.int + 1)
 
 const
+  CEF_RESULT_CODE_NORMAL_EXIT* = CefResultCodeT(0)
+  CEF_RESULT_CODE_KILLED* = CefResultCodeT(CEF_RESULT_CODE_NORMAL_EXIT.int + 1)
+  CEF_RESULT_CODE_HUNG* = CefResultCodeT(CEF_RESULT_CODE_KILLED.int + 1)
+  CEF_RESULT_CODE_KILLED_BAD_MESSAGE* = CefResultCodeT(CEF_RESULT_CODE_HUNG.int + 1)
+  CEF_RESULT_CODE_GPU_DEAD_ON_ARRIVAL* = CefResultCodeT(CEF_RESULT_CODE_KILLED_BAD_MESSAGE.int + 1)
+  CEF_RESULT_CODE_CHROME_FIRST* = CefResultCodeT(CEF_RESULT_CODE_GPU_DEAD_ON_ARRIVAL.int + 1)
+  CEF_RESULT_CODE_BAD_PROCESS_TYPE* = CefResultCodeT(6)
+  CEF_RESULT_CODE_MISSING_DATA* = CefResultCodeT(7)
+  CEF_RESULT_CODE_UNSUPPORTED_PARAM* = CefResultCodeT(13)
+  CEF_RESULT_CODE_PROFILE_IN_USE* = CefResultCodeT(21)
+  CEF_RESULT_CODE_PACK_EXTENSION_ERROR* = CefResultCodeT(22)
+  CEF_RESULT_CODE_NORMAL_EXIT_PROCESS_NOTIFIED* = CefResultCodeT(24)
+  CEF_RESULT_CODE_INVALID_SANDBOX_STATE* = CefResultCodeT(31)
+  CEF_RESULT_CODE_CLOUD_POLICY_ENROLLMENT_FAILED* = CefResultCodeT(32)
+  CEF_RESULT_CODE_GPU_EXIT_ON_CONTEXT_LOST* = CefResultCodeT(34)
+  CEF_RESULT_CODE_NORMAL_EXIT_PACK_EXTENSION_SUCCESS* = CefResultCodeT(36)
+  CEF_RESULT_CODE_SYSTEM_RESOURCE_EXHAUSTED* = CefResultCodeT(37)
+  CEF_RESULT_CODE_NORMAL_EXIT_AUTO_DE_ELEVATED* = CefResultCodeT(38)
+  CEF_RESULT_CODE_TERMINATED_BY_OTHER_PROCESS_ON_COMMIT_FAILURE* = CefResultCodeT(39)
+  CEF_RESULT_CODE_INVALID_ISOLATED_BROWSER_PROCESS* = CefResultCodeT(40)
+  CEF_RESULT_CODE_NORMAL_EXIT_RELAUNCH_REQUESTED* = CefResultCodeT(41)
+  CEF_RESULT_CODE_NORMAL_EXIT_RELAUNCH_BACKGROUND* = CefResultCodeT(42)
+  CEF_RESULT_CODE_CHROME_LAST* = CefResultCodeT(43)
+  CEF_RESULT_CODE_SANDBOX_FATAL_FIRST* = CefResultCodeT(7006)
+  CEF_RESULT_CODE_SANDBOX_FATAL_INTEGRITY* = CEF_RESULT_CODE_SANDBOX_FATAL_FIRST
+  CEF_RESULT_CODE_SANDBOX_FATAL_DROPTOKEN* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_INTEGRITY.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_FLUSHANDLES* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_DROPTOKEN.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_CACHEDISABLE* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_FLUSHANDLES.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_CLOSEHANDLES* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_CACHEDISABLE.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_MITIGATION* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_CLOSEHANDLES.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_MEMORY_EXCEEDED* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_MITIGATION.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_WARMUP* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_MEMORY_EXCEEDED.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_BROKER_SHUTDOWN_HUNG* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_WARMUP.int + 1)
+  CEF_RESULT_CODE_SANDBOX_FATAL_LAST* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_BROKER_SHUTDOWN_HUNG.int + 1)
+  CEF_RESULT_CODE_NUM_VALUES* = CefResultCodeT(CEF_RESULT_CODE_SANDBOX_FATAL_LAST.int + 1)
+
+const
   ERR_NONE* = CefErrorCodeT(0)
   ERR_IO_PENDING* = CefErrorCodeT(-1)
   ERR_FAILED* = CefErrorCodeT(-2)
@@ -15960,24 +16014,69 @@ proc cefDisplayConvertScreenRectFromPixels*(rect: ptr CefRectT): CefRectT {.cdec
 proc cefStringUtf16Set*(src: ptr Char16T; srcLen: csize_t;
     output: ptr CefStringUtf16T; copy: cint): cint {.
   importc: "cef_string_utf16_set", cdecl, raises: [].}
+proc cefStringUtf8Set*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf8T; copy: cint): cint {.
+  importc: "cef_string_utf8_set", cdecl, raises: [].}
+proc cefStringWideSet*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringWideT; copy: cint): cint {.
+  importc: "cef_string_wide_set", cdecl, raises: [].}
 proc cefStringUtf16Clear*(str: ptr CefStringUtf16T) {.
   importc: "cef_string_utf16_clear", cdecl, raises: [].}
+proc cefStringUtf8Clear*(str: ptr CefStringUtf8T) {.
+  importc: "cef_string_utf8_clear", cdecl, raises: [].}
+proc cefStringWideClear*(str: ptr CefStringWideT) {.
+  importc: "cef_string_wide_clear", cdecl, raises: [].}
 proc cefStringUtf16Cmp*(str1: ptr CefStringUtf16T;
     str2: ptr CefStringUtf16T): cint {.
   importc: "cef_string_utf16_cmp", cdecl, raises: [].}
+proc cefStringUtf8Cmp*(str1: ptr CefStringUtf8T;
+    str2: ptr CefStringUtf8T): cint {.
+  importc: "cef_string_utf8_cmp", cdecl, raises: [].}
+proc cefStringWideCmp*(str1: ptr CefStringWideT;
+    str2: ptr CefStringWideT): cint {.
+  importc: "cef_string_wide_cmp", cdecl, raises: [].}
 proc cefStringUtf16ToUtf8*(src: ptr Char16T; srcLen: csize_t;
     output: ptr CefStringUtf8T): cint {.
   importc: "cef_string_utf16_to_utf8", cdecl, raises: [].}
-proc cefStringAsciiToUtf16*(src: cstring; srcLen: csize_t;
-    output: ptr CefStringUtf16T): cint {.
-  importc: "cef_string_ascii_to_utf16", cdecl, raises: [].}
 proc cefStringUtf8ToUtf16*(src: cstring; srcLen: csize_t;
     output: ptr CefStringUtf16T): cint {.
   importc: "cef_string_utf8_to_utf16", cdecl, raises: [].}
+proc cefStringWideToUtf8*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringUtf8T): cint {.
+  importc: "cef_string_wide_to_utf8", cdecl, raises: [].}
+proc cefStringUtf8ToWide*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_utf8_to_wide", cdecl, raises: [].}
+proc cefStringWideToUtf16*(src: ptr WcharT; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_wide_to_utf16", cdecl, raises: [].}
+proc cefStringUtf16ToWide*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_utf16_to_wide", cdecl, raises: [].}
+proc cefStringAsciiToUtf16*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_ascii_to_utf16", cdecl, raises: [].}
+proc cefStringAsciiToWide*(src: cstring; srcLen: csize_t;
+    output: ptr CefStringWideT): cint {.
+  importc: "cef_string_ascii_to_wide", cdecl, raises: [].}
 proc cefStringUserfreeUtf16Alloc*(): CefStringUserfreeUtf16T {.
   importc: "cef_string_userfree_utf16_alloc", cdecl, raises: [].}
 proc cefStringUserfreeUtf16Free*(str: CefStringUserfreeUtf16T) {.
   importc: "cef_string_userfree_utf16_free", cdecl, raises: [].}
+proc cefStringUserfreeUtf8Alloc*(): CefStringUserfreeUtf8T {.
+  importc: "cef_string_userfree_utf8_alloc", cdecl, raises: [].}
+proc cefStringUserfreeUtf8Free*(str: CefStringUserfreeUtf8T) {.
+  importc: "cef_string_userfree_utf8_free", cdecl, raises: [].}
+proc cefStringUserfreeWideAlloc*(): CefStringUserfreeWideT {.
+  importc: "cef_string_userfree_wide_alloc", cdecl, raises: [].}
+proc cefStringUserfreeWideFree*(str: CefStringUserfreeWideT) {.
+  importc: "cef_string_userfree_wide_free", cdecl, raises: [].}
+proc cefStringUtf16ToLower*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf16_to_lower", cdecl, raises: [].}
+proc cefStringUtf16ToUpper*(src: ptr Char16T; srcLen: csize_t;
+    output: ptr CefStringUtf16T): cint {.
+  importc: "cef_string_utf16_to_upper", cdecl, raises: [].}
 
 template cef_string_utf16_set*(src, srcLen, output, copyFlag: untyped): untyped =
   cefStringUtf16Set(src, srcLen, output, copyFlag)
@@ -15995,7 +16094,49 @@ template cef_string_from_ascii*(src, srcLen, output: untyped): untyped =
   cefStringAsciiToUtf16(src, srcLen, output)
 template cef_string_copy*(src, srcLen, output: untyped): untyped =
   cefStringUtf16Set(src, srcLen, output, 1)
+template cef_string_utf8_set*(src, srcLen, output, copyFlag: untyped): untyped =
+  cefStringUtf8Set(src, srcLen, output, copyFlag)
+template cef_string_wide_set*(src, srcLen, output, copyFlag: untyped): untyped =
+  cefStringWideSet(src, srcLen, output, copyFlag)
+template cef_string_utf8_clear*(str: untyped): untyped =
+  cefStringUtf8Clear(str)
+template cef_string_wide_clear*(str: untyped): untyped =
+  cefStringWideClear(str)
+template cef_string_utf8_cmp*(a, b: untyped): untyped =
+  cefStringUtf8Cmp(a, b)
+template cef_string_wide_cmp*(a, b: untyped): untyped =
+  cefStringWideCmp(a, b)
+template cef_string_wide_to_utf8*(src, srcLen, output: untyped): untyped =
+  cefStringWideToUtf8(src, srcLen, output)
+template cef_string_utf8_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringUtf8ToWide(src, srcLen, output)
+template cef_string_wide_to_utf16*(src, srcLen, output: untyped): untyped =
+  cefStringWideToUtf16(src, srcLen, output)
+template cef_string_utf16_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToWide(src, srcLen, output)
+template cef_string_ascii_to_wide*(src, srcLen, output: untyped): untyped =
+  cefStringAsciiToWide(src, srcLen, output)
+template cef_string_utf16_to_lower*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToLower(src, srcLen, output)
+template cef_string_utf16_to_upper*(src, srcLen, output: untyped): untyped =
+  cefStringUtf16ToUpper(src, srcLen, output)
+template cef_string_utf8_to_utf16*(src, srcLen, output: untyped): untyped =
+  cefStringUtf8ToUtf16(src, srcLen, output)
 const CefApiVersion* = 999999
 
-proc cefApiHash*(version: cint; unused: csize_t): cint {.
+proc cefApiHash*(version: cint; entry: cint): cstring {.
   importc: "cef_api_hash", raises: [].}
+proc cefApiVersion*(): cint {.
+  importc: "cef_api_version", raises: [].}
+proc cefIdForPackResourceName*(name: cstring): cint {.
+  importc: "cef_id_for_pack_resource_name", raises: [].}
+proc cefIdForPackStringName*(name: cstring): cint {.
+  importc: "cef_id_for_pack_string_name", raises: [].}
+proc cefIdForCommandIdName*(name: cstring): cint {.
+  importc: "cef_id_for_command_id_name", raises: [].}
+proc cefVersionInfo*(entry: cint): cint {.
+  importc: "cef_version_info", raises: [].}
+proc cefVersionFull*(): cstring {.
+  importc: "cef_version_full", raises: [].}
+proc cefVersionInfoAll*(info: ptr CefVersionInfoT) {.
+  importc: "cef_version_info_all", raises: [].}

@@ -5,10 +5,13 @@ generated from CEF's C API. Clean-room successor to the unmaintained
 nimCEF (CEF3/Chromium 54 era): the raw layer is regenerated from a pinned
 modern CEF distribution, and the safe layer is designed for Nim 2.x.
 
-**Status:** 0.1.0 — feature-complete for the pinned CEF
+**Status:** 0.1.1 — feature-complete for the pinned CEF
 **158.0.7+g8900448+chromium-158.0.8127.108**. The raw C API layer
-compiles strict-clean; **all 197 bound struct sizes and 1766 field
-offsets** match the C headers (generated layout probe, see below).
+compiles strict-clean; **all 198 bound struct sizes, 1781 field
+offsets and 1394 enum values** match the C headers (generated layout
+probe, see below), and every callback/free-proc signature was diffed
+against the headers (`nimble check_coverage` enforces symbol coverage
+against `libcef`).
 Verified on Linux x86_64 with `nimble test` plus a 22-case runtime
 smoke suite (`nimble smoke_bridge`): bridge queries/push events,
 dual request contexts, downloads, permission denial, keyboard
@@ -23,14 +26,15 @@ The Artyplexer multiplexer will be built on this library later.
 
 ## Installation
 
-As a library (Nimble package name `nim_cef`; the repository is
-`nim-cef` because Nimble forbids `-` in package names):
+As a library (Nimble package name `nimCEF` — this successor took over
+the `nimCEF` listing from the original jangko/nimCEF package with its
+maintainer's consent; the repository is `nim-cef`):
 
 ```sh
-nimble install nim_cef
+nimble install nimCEF
 ```
 
-and in your app's `.nimble` file: `requires "nim_cef >= 0.1.0"`. Your
+and in your app's `.nimble` file: `requires "nimCEF >= 0.1.1"`. Your
 app must still provide the CEF binary itself (include/link flags and
 a staged runtime directory — see "Quickstart" and
 `tools/stage_runtime.nim`).
@@ -78,7 +82,7 @@ code (or the generator, for generated code), don't suppress.
 
 | Path | Contents |
 | --- | --- |
-| `cef/raw/cef_all.nim` | Generated raw bindings: every CEF C API type/proc for the pinned version, amalgamated into one module with unified type section. **Do not edit by hand.** |
+| `cef/raw/cef_all.nim` | Generated raw bindings: the CEF C API surface of the pinned distribution (headers listed in `tools/generate_bindings.nim`; scope/exclusions below), amalgamated into one module with unified type section. **Do not edit by hand.** |
 | `cef/core/strings.nim` | RAII `CefString` (UTF-16) wrapper + userfree helpers |
 | `cef/core/resource_manager.nim` | Directory-serving scheme factory + stream-backed resource handler (the `CefResourceManager`/`CefStreamResourceHandler` equivalents) |
 | `cef/core/bridge.nim` | Pure-Nim JS bridge over `CefV8Handler` + `CefProcessMessage` (the `CefMessageRouter` equivalent) |
@@ -90,6 +94,7 @@ code (or the generator, for generated code), don't suppress.
 | `tools/download_cef.nim` | Downloads/verifies/extracts the pinned CEF distribution |
 | `tools/cef_versions.json` | Pinned versions + SHA-1s per platform |
 | `tests/t_layout.nim` + generated `layout_offsets.nim` | Asserts Nim `sizeof()`/field offsets == C for every bound struct/field |
+| `tests/t_enums.nim` + generated `enum_offsets.nim` | Asserts every bound enum constant's integer value == C |
 | `tests/t_strings.nim` | Exercises the string core against libcef |
 | `examples/cefsimple_minimal.nim` | Views window + BrowserView demo with switch-gated smoke modes (bridge, downloads, cookies, print, OSR, …; graceful `--quit-after-ms`) |
 
@@ -125,6 +130,49 @@ the pinned version constants in `config.nims` /
 `tools/generate_bindings.nim`, then `nimble download_cef &&
 nimble generate && nimble test`, fixing any new c2nim quirks in the
 generator's fixup pipeline (never by editing generated output).
+
+## Binding scope and exclusions
+
+Bound: every type, enum, and function of the C API headers enumerated
+in `tools/generate_bindings.nim` (the `capi/*.h` + `capi/views/*.h` +
+`internal/cef_types*.h`/`cef_string_*.h`/`cef_time.h` surface of the
+pinned distribution), plus hand declarations for what c2nim cannot
+extract (`internal/cef_string_types.h` procs incl. the utf8/wide
+families, `cef_api_hash`/`cef_api_version`, `cef_id_for_*_name`,
+`cef_version_info*` + `CefVersionInfoT` from `cef_version_info.h`,
+and hand-parsed macro-generated enums such as `CefResultCodeT`).
+
+Not bound, deliberately (enforced by `nimble check_coverage` against
+`libcef`'s exports):
+
+- **Test-only APIs**: `capi/test/*.h` (`cef_api_version_test_*`,
+  `cef_translator_test_*`, `cef_test_server_*`) and `*_for_tests`
+  helpers — they test CEF itself, not embedders.
+- **Internal helpers** declared only in `internal/*.h` outside the C
+  API: `cef_log`, `cef_get_min_log_level`, `cef_get_vlog_level`,
+  `cef_trace_*`, `cef_dump_without_crashing*`,
+  `cef_get_current_platform_thread_handle/id`.
+- **Removed or platform-gated APIs**: `cef_register_extension`
+  (removed in API 15400 — the `*_removed` padding fields are bound
+  instead, preserving layout), `cef_get_xdisplay` (requires
+  `CEF_X11`), macOS/Windows keyboard-event constructors (absent on
+  Linux). The generator unwraps `CEF_API_ADDED/REMOVED` for the
+  pinned API version, so removed slots appear as their padding fields.
+- **C macros**: `CEF_API_VERSION_*`, `CEF_VERSION_*` (use
+  `cefVersionInfo`/`cefVersionFull`), `CEF_POPULATE_VERSION_INFO`,
+  `CefColorGet/SetARGB`, `CEF_VERSION_INFO_SIZE_WITH_*` and other
+  `offsetof`-based sizing macros are not reproduced; compute sizes
+  from the bound structs (`sizeof(CefVersionInfoT)` etc.).
+
+Known CEF-158 limitations that no binding can fix are dispositioned
+with evidence under "Upstream-removed / mode-specific APIs" below —
+notably DOM access (removed upstream) and the unreachable
+`OnPrintJob` callback (Chromium's print worker fails before CEF
+invokes it; `printToPdf` is the supported programmatic path). Where
+CEF has no C API at all (its C++ wrapper classes such as
+`CefMessageRouter`/`CefResourceManager`), the equivalent is
+implemented in pure Nim in `cef/core/` instead of binding the C++
+class.
 
 ## Design notes / gotchas found while building this
 

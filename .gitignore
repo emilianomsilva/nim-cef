@@ -7,9 +7,12 @@ nimcache/
 *.exe
 /tests/t_layout
 /tests/t_strings
+/tests/t_enums
 /examples/cefsimple_minimal
 
 # c2nim staging area used by tools/generate_bindings.nim
 cef/raw/.stage/
 /tools/download_cef
 /tools/generate_bindings
+/tools/stage_runtime
+/tools/check_coverage
